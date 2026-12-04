@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.2**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.3**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 29 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 30 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -186,6 +186,13 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 新增 `InteractiveImageNSViewTests` 重绘回归测试。
 - 版本号 0.8.1 → 0.8.2（build 22）。
 
+## 0.8.3 修复（用户反馈）
+
+- 修复 ROI 源矩形返回时的 Y 轴二次翻转：Core Image 的裁剪 rect 已转换为左下坐标，返回给画布时却又用左下坐标计算，导致高清层被画到上下镜像位置，滚动后只有一块清晰。
+- 改为返回请求的左上归一化矩形，ROI 随上下滚动正确更新。
+- 新增 `testROIReturnsTopLeftNormalizedRect`，覆盖非对称纵向区域。
+- 版本号 0.8.2 → 0.8.3（build 23）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -250,6 +257,8 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.8.1：80MP 图在 1100×760 窗口放大到 1184%，ROI 高清层叠加无接缝；ROI 解码 2000×1500 区域约 70 ms、峰值约 55 MB（Core Image 软件渲染）。
 - 0.8.2：29 个测试通过。
 - 0.8.2：2306×34131 长截图在 3200% 下 ROI 高清层正常触发，文字清晰。
+- 0.8.3：30 个测试通过。
+- 0.8.3：2306×34131 长截图在 3200% 上下滚动，ROI 跟随视口更新，滚动后的文字仍清晰。
 
 ## 尚未执行
 

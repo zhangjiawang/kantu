@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.8.3（已完成，2026-12-04）
+
+修复 ROI Y 轴翻转：`ImageDecoder.roiAsync` 用于 Core Image 的裁剪 rect 已转换到左下坐标，但返回给画布的归一化 rect 又使用左下坐标，造成上下镜像；现在返回请求的左上 rect，滚动后 ROI 正确跟随。新增非对称纵向 ROI 测试。
+
 ### Native 0.8.2（已完成，2026-12-04）
 
 修复 ROI 绘制刷新：`InteractiveImageNSView` 的 ROI 属性变更原先没有触发 `needsDisplay`，导致解码完成但画面仍是预览；现在 `roiImage`/`roiSourceRect` 的 `didSet` 主动重绘，并增加 NSView 级回归测试。

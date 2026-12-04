@@ -74,6 +74,22 @@ final class ImageDecoderTests: XCTestCase {
         XCTAssertGreaterThan(pixel[1], pixel[0])
     }
 
+    func testROIReturnsTopLeftNormalizedRect() async throws {
+        let url = TestSupport.temporaryURL(extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try TestSupport.write(try XCTUnwrap(TestSupport.makeRGBImage(width: 200, height: 100)), to: url, type: .png)
+
+        let result = await ImageDecoder.roiAsync(
+            at: url,
+            normalizedRect: CGRect(x: 0, y: 0.1, width: 1, height: 0.2)
+        )
+        let image = try XCTUnwrap(result?.image)
+        let rect = try XCTUnwrap(result?.rect)
+        XCTAssertEqual(image.width, 200)
+        XCTAssertEqual(image.height, 20)
+        XCTAssertEqual(rect.minY, 0.1, accuracy: 0.02)
+    }
+
     func testCacheKeySeparatesPixelSizes() throws {
         let url = TestSupport.temporaryURL(extension: "png")
         defer { try? FileManager.default.removeItem(at: url) }

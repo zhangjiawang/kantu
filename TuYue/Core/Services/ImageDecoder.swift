@@ -164,7 +164,7 @@ enum ImageDecoder {
 
             return (image, CGRect(
                 x: pixelRect.minX / extent.width,
-                y: (extent.height - pixelRect.maxY) / extent.height,
+                y: pixelRect.minY / extent.height,
                 width: pixelRect.width / extent.width,
                 height: pixelRect.height / extent.height
             ))
