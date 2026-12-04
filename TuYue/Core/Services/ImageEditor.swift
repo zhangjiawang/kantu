@@ -52,16 +52,9 @@ enum ImageEditor {
         let height = swapped ? image.width : image.height
         guard width > 0, height > 0 else { return nil }
 
-        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-        guard let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
+        guard let context = makeContext(width: width, height: height, source: image) else {
+            return nil
+        }
 
         context.interpolationQuality = .high
         context.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
@@ -89,6 +82,54 @@ enum ImageEditor {
         return context.makeImage()
     }
 
+    /// 尽量保留源图位深与 RGB 色彩空间；CMYK/灰度/索引色等转换到 RGB 工作空间。
+    private static func makeContext(width: Int, height: Int, source: CGImage) -> CGContext? {
+        let sourceBits = source.bitsPerComponent
+        let supportedBits = sourceBits == 8 || sourceBits == 16
+
+        // RGB 图优先保留原始 ICC 与位深，避免 Display P3 / 广色域被降级。
+        if supportedBits,
+           let colorSpace = source.colorSpace,
+           colorSpace.model == .rgb,
+           let context = CGContext(
+               data: nil,
+               width: width,
+               height: height,
+               bitsPerComponent: sourceBits,
+               bytesPerRow: 0,
+               space: colorSpace,
+               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+           ) {
+            return context
+        }
+
+        // 16-bit 灰度/CMYK 等转换到 16-bit RGB，保留更多色调层次。
+        let workingBits = sourceBits > 8 ? 16 : 8
+        let workingSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        if let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: workingBits,
+            bytesPerRow: 0,
+            space: workingSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) {
+            return context
+        }
+
+        // 最后的 8-bit 设备 RGB 兜底，避免个别 ICC 配置让 CGContext 创建失败。
+        return CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+    }
+
     static func cropped(_ image: CGImage, normalizedRect rect: CGRect) -> CGImage? {
         let clamped = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
         guard clamped.width > 0, clamped.height > 0 else { return nil }
@@ -104,7 +145,13 @@ enum ImageEditor {
         return image.cropping(to: pixelRect)
     }
 
-    static func write(_ image: CGImage, to url: URL, type: UTType, quality: Double = 0.9) throws {
+    static func write(
+        _ image: CGImage,
+        to url: URL,
+        type: UTType,
+        quality: Double = 0.9,
+        sourceURL: URL? = nil
+    ) throws {
         guard let destination = CGImageDestinationCreateWithURL(
             url as CFURL,
             type.identifier as CFString,
@@ -114,7 +161,7 @@ enum ImageEditor {
             throw exportError("无法创建导出文件，可能是格式不受支持。")
         }
 
-        var properties: [CFString: Any] = [:]
+        var properties = exportProperties(from: sourceURL)
         if type.conforms(to: .jpeg) || type.conforms(to: .heic) || type.conforms(to: .webP) {
             properties[kCGImageDestinationLossyCompressionQuality] = quality
         }
@@ -122,6 +169,36 @@ enum ImageEditor {
         guard CGImageDestinationFinalize(destination) else {
             throw exportError("写入图片失败。")
         }
+    }
+
+    /// 复制 EXIF / GPS / TIFF / DPI，并清除会与旋转后像素冲突的方向和尺寸字段。
+    private static func exportProperties(from sourceURL: URL?) -> [CFString: Any] {
+        var result: [CFString: Any] = [kCGImagePropertyOrientation: 1]
+        guard
+            let sourceURL,
+            let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return result }
+
+        let dictionaries: [CFString] = [
+            kCGImagePropertyExifDictionary,
+            kCGImagePropertyGPSDictionary,
+            kCGImagePropertyTIFFDictionary
+        ]
+        for key in dictionaries {
+            guard var dictionary = properties[key] as? [String: Any] else { continue }
+            dictionary.removeValue(forKey: "Orientation")
+            dictionary.removeValue(forKey: "PixelXDimension")
+            dictionary.removeValue(forKey: "PixelYDimension")
+            result[key] = dictionary
+        }
+
+        for key in [kCGImagePropertyDPIWidth, kCGImagePropertyDPIHeight] {
+            if let value = properties[key] {
+                result[key] = value
+            }
+        }
+        return result
     }
 
     static func exportError(_ message: String) -> NSError {

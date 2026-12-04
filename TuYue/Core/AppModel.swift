@@ -70,7 +70,7 @@ final class AppModel: ObservableObject {
     private var activeSecurityScope: URL?
     private var currentFolderURL: URL?
     private var toastTask: Task<Void, Never>?
-    private var trashOperations: [TrashOperation] = []
+    private var trashOperations = UndoStack<TrashOperation>()
     @Published private(set) var minimumWindowWidth: CGFloat = 0
     var isPresentingConfirmation = false
     private var defaultsObserver: NSObjectProtocol?
@@ -412,7 +412,7 @@ final class AppModel: ObservableObject {
         do {
             let trashURL = try FileActions.moveToTrash(item.url)
             if let trashURL {
-                trashOperations.append(
+                trashOperations.push(
                     TrashOperation(
                         item: item,
                         trashURL: trashURL,
@@ -431,7 +431,7 @@ final class AppModel: ObservableObject {
     }
 
     func undoLastFileOperation() {
-        guard let operation = trashOperations.popLast() else { return }
+        guard let operation = trashOperations.pop() else { return }
         canUndoFileOperation = !trashOperations.isEmpty
 
         guard let trashURL = operation.trashURL else {
@@ -442,7 +442,7 @@ final class AppModel: ObservableObject {
         do {
             try FileActions.restore(from: trashURL, to: operation.item.url)
         } catch {
-            trashOperations.append(operation)
+            trashOperations.push(operation)
             canUndoFileOperation = true
             showToast("撤销失败：\(error.localizedDescription)")
             return
@@ -827,7 +827,7 @@ final class AppModel: ObservableObject {
                 return
             }
             do {
-                try ImageEditor.write(rendered, to: url, type: type)
+                try ImageEditor.write(rendered, to: url, type: type, sourceURL: item.url)
                 self?.showToast("已导出：\(url.lastPathComponent)")
             } catch {
                 try? FileManager.default.removeItem(at: url)

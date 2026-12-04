@@ -1,6 +1,6 @@
 # 图阅（TuYue）原生 macOS 项目
 
-**当前版本：** 原生开发版 0.6.2  
+**当前版本：** 原生开发版 0.6.3  
 **技术栈：** Swift、SwiftUI、AppKit、ImageIO  
 **最低系统：** macOS 15.0  
 **产品基线：** 以 V0.6 交互原型为准
@@ -29,6 +29,8 @@
 - **编辑（0.5）：** 顺时针/逆时针旋转、水平/垂直翻转、交互式裁剪、重置编辑；工具栏直接提供旋转/翻转按钮，编辑只影响显示，不修改原图。
 - **防误操作（0.5.1）：** 有未导出编辑时，切换图片、打开其他图片、移到废纸篓或退出 App 都会二次确认。
 - **导出（0.5）：** 另存为 PNG / JPEG / HEIC / TIFF，默认保存到原图所在目录，禁止覆盖原文件。
+- **色彩与元数据（0.6.3）：** 16-bit 与 Display P3 尽量保留；CMYK/灰度安全转换到 RGB；导出保留 EXIF/GPS/TIFF/DPI/ICC，并将方向归一化为 1。
+- **测试（0.6.3）：** 新增 `TuYueTests`，覆盖色彩管线、导出元数据、裁剪、平移边界与缓存键；`./test.sh` 一键执行。
 - **窗口行为（0.6）：** 可在设置中开启/关闭「按 Esc 关闭窗口」和「关闭窗口时退出图阅」；后者开启时关闭窗口会同步移除 Dock 图标。全屏时 Esc 先退出全屏；裁剪层内 Esc 或「取消」会先确认是否放弃裁剪；网格搜索框有内容时 Esc 也能关闭窗口。
 - **渐进式加载（0.2）：** 先按窗口像素尺寸解码预览图，放大到 100% 以上再在后台解码原图。
 - **内存缓存（0.2）：** `NSCache` 按 URL + 目标尺寸 + 修改时间缓存，上限 256 MB；切图时释放上一张原图缓存。
@@ -110,16 +112,30 @@ TuYue/
 │   ├── FloatingToolbar.swift
 │   ├── GridView.swift
 │   ├── CompareView.swift
+│   ├── CropView.swift
+│   ├── SettingsView.swift
 │   ├── FilmstripView.swift
 │   ├── InspectorView.swift
 │   └── ThumbnailView.swift
 └── Utilities/
     ├── GlassStyle.swift
-    └── WindowConfigurator.swift
+    ├── ViewportMath.swift
+    ├── UndoStack.swift
+    ├── WindowBehaviorSettings.swift
+    ├── WindowConfigurator.swift
+    └── ZoomSettings.swift
+
+TuYueTests/
+├── TestSupport.swift
+├── ImageEditorTests.swift
+├── ImageDecoderTests.swift
+├── ViewportMathTests.swift
+└── UndoStackTests.swift
 
 Benchmarks/
 └── main.swift          # 性能基准命令行工具（独立 target）
 run.sh                  # 构建并启动 App
+test.sh                 # 构建并运行单元测试
 benchmark.sh            # 构建并运行性能基准
 ```
 
@@ -133,7 +149,7 @@ benchmark.sh            # 构建并运行性能基准
 
 ## 当前限制（如实标注）
 
-- 这是 0.6.2 原生开发版，不是已签名/公证的 `.app` 安装包。
+- 这是 0.6.3 原生开发版，不是已签名/公证的 `.app` 安装包。
 - 已在 macOS 26.6.2 / Xcode 27.2 / Swift 6.4.2 上通过 `xcodebuild` 编译并实际启动；浏览、网格、双图比较三种模式已用测试图片验证。真实触控板双指捏合、双指滚动和三指系统拖移仍未在 MacBook 触控板上逐项验收，请按 `docs/MAC_ACCEPTANCE_CHECKLIST.md` 完成。
 - 图片主画布采用预览优先：首次按窗口像素尺寸解码（最长边不超过 4096），放大到 100% 以上才在后台解码原图；解码失败会回退到预览。50MP JPEG 打开时进程常驻内存约 140 MB，放大后峰值约 470 MB，切图后会释放上一张原图。
 - 网格缩略图已接入内存缓存；磁盘缓存尚未实现，冷启动后首次滚动仍需重新解码。

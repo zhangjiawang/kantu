@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.6.3（已完成，2026-12-04）
+
+图像管线与测试：`ImageEditor` 按源图位深/色彩空间创建 context，RGB 保留 ICC 与 16-bit，CMYK/灰度回退到 RGB；导出复制 EXIF/GPS/TIFF/DPI 并归一化方向；`ImageDecoder` 记录原图 cache key，切图淘汰不再主线程读文件头；新增 `TuYueTests` target 和 `test.sh`，覆盖色彩、元数据、裁剪、平移边界与缓存键。
+
 ### Native 0.6（已完成，2026-12-03）
 
 窗口行为设置：Esc 关闭、关闭窗口时退出。实现上用 `WindowBehaviorSettings` 持久化两个开关；AppDelegate 的本地键盘监听处理 Esc；把系统「关闭」菜单项的 action 重定向到自定义关闭逻辑，确保 ⌘W 也经过未导出编辑确认；`applicationShouldTerminateAfterLastWindowClosed` 按设置决定是否保留 App。网格模式不响应 Esc，避免与搜索框冲突。

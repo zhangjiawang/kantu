@@ -278,16 +278,12 @@ final class InteractiveImageNSView: NSView {
     private func clampPan(_ value: CGPoint, zoom: CGFloat? = nil) -> CGPoint {
         guard let image else { return .zero }
         let sourceSize = pixelSize ?? CGSize(width: image.width, height: image.height)
-        let base = baseFitScale(for: sourceSize)
-        let effectiveZoom = zoom ?? zoomScale
-        guard base > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
-
-        let scale = base * effectiveZoom
-        let limitX = max(0, (sourceSize.width * scale - bounds.width) / 2)
-        let limitY = max(0, (sourceSize.height * scale - bounds.height) / 2)
-        return CGPoint(
-            x: min(max(value.x, -limitX), limitX),
-            y: min(max(value.y, -limitY), limitY)
+        return ViewportMath.clampPan(
+            value,
+            baseScale: baseFitScale(for: sourceSize),
+            zoom: zoom ?? zoomScale,
+            imageSize: sourceSize,
+            viewportSize: bounds.size
         )
     }
 

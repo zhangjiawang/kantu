@@ -24,6 +24,8 @@ struct ImageMetadata {
 enum ImageDecoder {
     private static let imageCache = ImageCache.shared
     private static let metadataCache = NSCache<NSString, MetadataBox>()
+    private static let fullKeyLock = NSLock()
+    private static var fullImageKeys: [String: String] = [:]
 
     private final class MetadataBox {
         let value: ImageMetadata
@@ -48,7 +50,12 @@ enum ImageDecoder {
     /// 用户放大到 100% 以上时按需解码的原始分辨率图片。
     static func fullImage(at url: URL) -> CGImage? {
         guard let maxDimension = pixelSize(at: url) else { return nil }
-        return decode(at: url, maxPixelSize: maxDimension)
+        let key = imageKey(for: url, maxPixelSize: maxDimension)
+        let image = decode(at: url, maxPixelSize: maxDimension)
+        if image != nil {
+            rememberFullKey(key, for: url)
+        }
+        return image
     }
 
     /// 在后台线程解码，支持调用方取消；取消后结果会被丢弃。
@@ -94,12 +101,34 @@ enum ImageDecoder {
     static func clearCaches() {
         imageCache.removeAll()
         metadataCache.removeAllObjects()
+        fullKeyLock.lock()
+        fullImageKeys.removeAll()
+        fullKeyLock.unlock()
     }
 
     /// 切图后淘汰上一张的原图缓存，避免多张高分辨率图片同时驻留内存。
+    /// 优先使用解码时记录的 key，不在主线程读取文件头。
     static func evictFullImage(at url: URL) {
-        guard let maxDimension = pixelSize(at: url) else { return }
-        imageCache.remove(forKey: imageKey(for: url, maxPixelSize: maxDimension))
+        let path = url.standardizedFileURL.path
+        fullKeyLock.lock()
+        let key = fullImageKeys.removeValue(forKey: path)
+        fullKeyLock.unlock()
+        if let key {
+            imageCache.remove(forKey: key)
+            return
+        }
+
+        // 没有记录时退到后台补算，避免慢速磁盘卡住主线程。
+        Task.detached(priority: .utility) {
+            guard let maxDimension = pixelSize(at: url) else { return }
+            imageCache.remove(forKey: imageKey(for: url, maxPixelSize: maxDimension))
+        }
+    }
+
+    private static func rememberFullKey(_ key: String, for url: URL) {
+        fullKeyLock.lock()
+        fullImageKeys[url.standardizedFileURL.path] = key
+        fullKeyLock.unlock()
     }
 
     // MARK: - 内部实现
@@ -122,6 +151,10 @@ enum ImageDecoder {
         }
         imageCache.insert(image, forKey: key)
         return image
+    }
+
+    static func cacheKey(for url: URL, maxPixelSize: Int) -> String {
+        imageKey(for: url, maxPixelSize: maxPixelSize)
     }
 
     private static func imageKey(for url: URL, maxPixelSize: Int) -> String {

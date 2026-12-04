@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-03，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.6.2**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.6.3**。
 
 ## 构建结果
 
@@ -8,6 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
+| 单元测试 | `./test.sh`（Debug） | 17 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -136,6 +137,15 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 网格搜索框有内容时 Esc 不再被文本框吞掉；网格模式始终响应 Esc 关闭。
 - 版本号 0.6.1 → 0.6.2（build 16）。
 
+## 0.6.3 变更（图像管线与测试）
+
+- `ImageEditor` 不再硬编码 8-bit：8/16-bit RGB 保留源位深与 ICC；CMYK、灰度、索引色转换到 RGB 工作空间；context 创建失败时逐级回退，避免旋转/翻转静默失效。
+- 导出复制 EXIF、GPS、TIFF、DPI，清除旧方向和像素尺寸字段，Orientation 统一写 1；RGB 源保留 Display P3/ICC。
+- `ImageDecoder` 在原图解码时记录 cache key，`evictFullImage` 不再在主线程读取文件头；无记录时后台补算。
+- 抽出 `ViewportMath.clampPan`，补 `TuYueTests` target 与 `test.sh`。
+- 当前 17 个单元测试覆盖：16-bit/灰度/CMYK/P3、旋转+裁剪尺寸、EXIF/GPS/DPI、缓存键、平移边界。
+- 版本号 0.6.2 → 0.6.3（build 17）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -187,6 +197,10 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.6.2：裁剪层内 Esc 弹出“放弃当前裁剪？”；再次 Esc 继续裁剪，点“放弃裁剪”关闭裁剪层。
 - 0.6.2：裁剪层左下角「取消」同样弹出确认。
 - 0.6.2：网格搜索框输入内容后 Esc 仍能关闭窗口/退出。
+- 0.6.3：17 个单元测试通过（`./test.sh`）。
+- 0.6.3：16-bit 源图旋转后导出 TIFF/PNG 仍为 16-bit RGB；CMYK/16-bit 灰度/P3 转换测试通过。
+- 0.6.3：导出后 EXIF 拍摄时间、GPS、TIFF 机身信息、DPI 保留，Orientation 为 1。
+- 0.6.3：App 内对 16-bit 图旋转并导出 TIFF，读回仍为 16-bit。
 
 ## 尚未执行
 
