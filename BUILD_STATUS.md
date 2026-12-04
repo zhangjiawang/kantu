@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.1**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.2**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 28 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 29 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -179,6 +179,13 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 超大图不再触发整图 fullImage 解码；导出仍走现有 6400 万像素保护。
 - 新增 ROI 解码与阈值测试；版本号 0.8.0 → 0.8.1（build 21）。
 
+## 0.8.2 修复（用户反馈）
+
+- 修复 ROI 已解码但画布不重绘：`InteractiveImageNSView` 的 `roiImage` / `roiSourceRect` 改为 `didSet` 触发 `needsDisplay`，不再停留在预览层。
+- 用原图 `CleanShot 2026-11-25 ...@2x.png`（2306×34131，约 7870 万像素）在 1100×760 窗口放大到 3200% 复测，文字清晰，ROI 叠加正常。
+- 新增 `InteractiveImageNSViewTests` 重绘回归测试。
+- 版本号 0.8.1 → 0.8.2（build 22）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -241,6 +248,8 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.8.0：80MP 基准原图解码 737.9 ms，输出长边 8944（约 64MP），位图 244.1 MB，进程峰值 628 MB。
 - 0.8.1：28 个单元测试通过。
 - 0.8.1：80MP 图在 1100×760 窗口放大到 1184%，ROI 高清层叠加无接缝；ROI 解码 2000×1500 区域约 70 ms、峰值约 55 MB（Core Image 软件渲染）。
+- 0.8.2：29 个测试通过。
+- 0.8.2：2306×34131 长截图在 3200% 下 ROI 高清层正常触发，文字清晰。
 
 ## 尚未执行
 

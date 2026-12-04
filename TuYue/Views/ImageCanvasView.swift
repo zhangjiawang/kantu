@@ -114,8 +114,20 @@ final class InteractiveImageNSView: NSView {
     }
     var resetTransformOnImageChange = true
     var zoomAnchor: ImageZoomAnchor = .center
-    var roiImage: CGImage?
-    var roiSourceRect: CGRect = .zero
+    var roiImage: CGImage? {
+        didSet {
+            if oldValue !== roiImage {
+                needsDisplay = true
+            }
+        }
+    }
+    var roiSourceRect: CGRect = .zero {
+        didSet {
+            if oldValue != roiSourceRect {
+                needsDisplay = true
+            }
+        }
+    }
     var onViewportChanged: ((ImageViewport) -> Void)?
     var onZoomChanged: ((CGFloat) -> Void)?
     var onPanChanged: ((CGPoint) -> Void)?

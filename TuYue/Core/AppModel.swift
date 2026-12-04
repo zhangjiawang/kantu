@@ -828,6 +828,7 @@ final class AppModel: ObservableObject {
                 if let result {
                     self.roiImage = result.image
                     self.roiSourceRect = result.rect
+
                 }
             }
         }

@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.8.2（已完成，2026-12-04）
+
+修复 ROI 绘制刷新：`InteractiveImageNSView` 的 ROI 属性变更原先没有触发 `needsDisplay`，导致解码完成但画面仍是预览；现在 `roiImage`/`roiSourceRect` 的 `didSet` 主动重绘，并增加 NSView 级回归测试。
+
 ### Native 0.8.1（已完成，2026-12-04）
 
 浏览模式 ROI：预览图作 overview；画布回调归一化可见矩形；AppModel 仅当源区域不超过 2400 万像素时，用 `CIImage` 裁剪 + `CIContext` 渲染可见区域，120ms 防抖并取消过期任务；NSView 将 ROI 按源矩形叠加到预览上。超大图不再整图 fullImage 解码，导出仍保留 6400 万像素保护。
