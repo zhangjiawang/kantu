@@ -238,7 +238,7 @@ var full80: CGImage?
 let full80Ms = elapsedMs {
     full80 = ImageDecoder.fullImage(at: image80URL)
 }
-row("80MP 原图解码（保护阈值）", full80Ms, "位图 \(String(format: "%.1f", bitmapMB(full80))) MB · 长边 \(full80?.width ?? 0)")
+row("80MP 原图解码（内存预算内）", full80Ms, "位图 \(String(format: "%.1f", bitmapMB(full80))) MB · 长边 \(full80?.width ?? 0)")
 notePeak()
 
 print(String(repeating: "─", count: 72))

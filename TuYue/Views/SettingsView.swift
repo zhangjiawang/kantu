@@ -7,6 +7,9 @@ struct SettingsView: View {
     @AppStorage(ZoomSettings.pinchAnchorKey)
     private var pinchAnchor: PinchAnchorMode = ZoomSettings.defaultPinchAnchor
 
+    @AppStorage(LargeImageSettings.modeKey)
+    private var largeImageMode: LargeImageDisplayMode = LargeImageSettings.defaultMode
+
     @AppStorage(WindowBehaviorSettings.escapeClosesWindowKey)
     private var escapeClosesWindow = WindowBehaviorSettings.defaultEscapeClosesWindow
 
@@ -55,6 +58,21 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("超大图显示", selection: $largeImageMode) {
+                    ForEach(LargeImageDisplayMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("大图")
+            } footer: {
+                Text("整图优先：滚动稳定清晰，内存占用较高；局部高清：只解码可见区域，滑动时逐步加载。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("按 Esc 关闭窗口", isOn: $escapeClosesWindow)
                 Toggle("关闭窗口时退出图阅", isOn: $quitWhenWindowCloses)
             } header: {
@@ -66,10 +84,11 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 380, height: 410)
+        .frame(width: 380, height: 500)
         .onAppear {
             ZoomSettings.registerDefaults()
             WindowBehaviorSettings.registerDefaults()
+            LargeImageSettings.registerDefaults()
         }
     }
 

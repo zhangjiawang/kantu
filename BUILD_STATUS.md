@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.4**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.5**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 33 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 36 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -200,6 +200,14 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 画布仍只在单块 ROI 上叠加，缓存只负责回看命中，不改变显示层级。
 - 新增 `ROICacheTests`；版本号 0.8.3 → 0.8.4（build 24）。
 
+## 0.8.5 变更（体验回退方案）
+
+- 新增「大图」设置：默认「整图优先」，可选「局部高清」ROI；默认不再走 ROI。
+- 整图解码上限改为按物理内存自适应：32 GB 约 120 MP，16 GB 约 80 MP，8–12 GB 约 48 MP；超过预算才降采样。
+- 整图单边上限提高到 65536，2306×34131 长截图可整图解码；Canvas 只裁可见源区域绘制，避免 CoreGraphics 对超大整图降采样。
+- 切换到 ROI/整图时立即清理旧显示与 ROI 缓存；ROI 模式仍保留 0.8.4 的历史缓存。
+- 新增大图模式设置测试；版本号 0.8.4 → 0.8.5（build 25）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -268,6 +276,9 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.8.3：2306×34131 长截图在 3200% 上下滚动，ROI 跟随视口更新，滚动后的文字仍清晰。
 - 0.8.4：33 个测试通过。
 - 0.8.4：2306×34131 长截图在 3200% 滑走再滑回，0.15 秒内直接显示缓存 ROI，不再经历模糊→清晰。
+- 0.8.5：36 个测试通过。
+- 0.8.5：2306×34131 长截图默认整图模式放大到 3200%，上下滚动保持清晰，无重新加载；进程 RSS 约 584 MB。
+- 0.8.5：80MP 原图在当前 32 GB 机器预算内整图解码，长边 10000、位图 305.2 MB，基准峰值 688 MB。
 
 ## 尚未执行
 

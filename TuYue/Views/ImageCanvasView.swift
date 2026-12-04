@@ -214,7 +214,26 @@ final class InteractiveImageNSView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         context.interpolationQuality = .high
-        context.draw(image, in: rect)
+
+        // 超大整图直接 draw 整张会触发 CoreGraphics 的降采样路径；
+        // 只裁出可见源区域再绘制，保持像素级清晰且不重新解码。
+        let visible = rect.intersection(bounds)
+        if !visible.isEmpty {
+            let bitmapSize = CGSize(width: image.width, height: image.height)
+            let sourceRect = CGRect(
+                x: (visible.minX - rect.minX) / rect.width * bitmapSize.width,
+                y: (rect.maxY - visible.maxY) / rect.height * bitmapSize.height,
+                width: visible.width / rect.width * bitmapSize.width,
+                height: visible.height / rect.height * bitmapSize.height
+            ).integral.intersection(CGRect(origin: .zero, size: bitmapSize))
+            if sourceRect.width >= 1,
+               sourceRect.height >= 1,
+               let cropped = image.cropping(to: sourceRect) {
+                context.draw(cropped, in: visible)
+            } else {
+                context.draw(image, in: rect)
+            }
+        }
 
         if let roiImage,
            roiSourceRect.width > 0,

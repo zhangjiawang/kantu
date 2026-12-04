@@ -8,13 +8,32 @@ final class ImageDecodePolicyTests: XCTestCase {
     }
 
     func testPixelLimitScalesDownHugeImage() {
-        let result = ImageDecodePolicy.maxPixelSize(width: 12000, height: 10000)
+        let result = ImageDecodePolicy.maxPixelSize(
+            width: 12000,
+            height: 10000,
+            budgetPixels: 64_000_000,
+            maxDimension: 16_384
+        )
         XCTAssertGreaterThanOrEqual(result, 8000)
         XCTAssertLessThanOrEqual(result, 9000)
     }
 
     func testLongEdgeLimit() {
-        XCTAssertEqual(ImageDecodePolicy.maxPixelSize(width: 30000, height: 1000), 16_384)
+        XCTAssertEqual(ImageDecodePolicy.maxPixelSize(
+            width: 30000,
+            height: 1000,
+            budgetPixels: 64_000_000,
+            maxDimension: 16_384
+        ), 16_384)
+    }
+
+    func testFullBudgetAllowsLongScreenshot() {
+        XCTAssertEqual(ImageDecodePolicy.maxPixelSize(
+            width: 2306,
+            height: 34131,
+            budgetPixels: 120_000_000,
+            maxDimension: 65_536
+        ), 34131)
     }
 
     func testInvalidDimensionsFallback() {

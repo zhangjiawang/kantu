@@ -84,6 +84,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var roiSourceRect: CGRect = .zero
     var isPresentingConfirmation = false
     private var defaultsObserver: NSObjectProtocol?
+    private var lastLargeImageMode = LargeImageSettings.defaultMode
 
     private struct TrashOperation {
         let item: ImageItem
@@ -96,13 +97,15 @@ final class AppModel: ObservableObject {
     private init() {
         ZoomSettings.registerDefaults()
         WindowBehaviorSettings.registerDefaults()
+        LargeImageSettings.registerDefaults()
+        lastLargeImageMode = LargeImageSettings.mode
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.enforceZoomLimits()
+                self?.handleSettingsChanged()
             }
         }
     }
@@ -740,8 +743,30 @@ final class AppModel: ObservableObject {
     var hasUnsavedWork: Bool { hasEdits || isCropping }
 
     var currentImageNeedsROI: Bool {
-        guard let size = currentOrientedPixelSize() else { return false }
+        guard
+            LargeImageSettings.mode == .roi,
+            let size = currentOrientedPixelSize()
+        else { return false }
         return ImageDecodePolicy.needsROI(width: Int(size.width), height: Int(size.height))
+    }
+
+    private func handleSettingsChanged() {
+        enforceZoomLimits()
+
+        let mode = LargeImageSettings.mode
+        guard mode != lastLargeImageMode else { return }
+        lastLargeImageMode = mode
+        clearROI()
+        roiCache.removeAll()
+
+        guard self.mode == .browse else { return }
+        if mode == .fullImage {
+            if zoomScale > 1.05 {
+                loadFullResolutionIfNeeded()
+            }
+        } else if currentImageNeedsROI {
+            loadCurrentImage()
+        }
     }
 
     private func currentOrientedPixelSize() -> CGSize? {
@@ -1169,7 +1194,7 @@ final class AppModel: ObservableObject {
                 let metadata = ImageDecoder.metadata(at: url)
                 if max(metadata.pixelWidth, metadata.pixelHeight) > max(full.width, full.height) {
                     self.downsampledNoticeItemID = itemID
-                    self.showToast("图片超过 \(ImageDecodePolicy.thresholdDescription)，已降采样显示")
+                    self.showToast("图片超过 \(ImageDecodePolicy.fullResolutionDescription)，已降采样显示")
                 }
             }
         }
