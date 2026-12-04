@@ -1,6 +1,6 @@
 # 看图（TuYue）原生 macOS 项目
 
-**GitHub：** https://github.com/zhangjiawang/kantu  
+**GitHub：** https://github.com/zhangjiawang/kantu
 **Releases：** https://github.com/zhangjiawang/kantu/releases
 
 **当前版本：** 1.1.0
