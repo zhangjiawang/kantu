@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.3**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.4**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 30 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 33 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -193,6 +193,13 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 新增 `testROIReturnsTopLeftNormalizedRect`，覆盖非对称纵向区域。
 - 版本号 0.8.2 → 0.8.3（build 23）。
 
+## 0.8.4 变更（用户反馈）
+
+- 新增 `ROICache`：最近浏览过的 ROI 区域按 LRU 缓存，默认上限 192 MB / 12 块，按图片隔离；切图时清空。
+- 视口变化先查缓存，包含当前可见区域就直接显示，不再重新解码；滑走再滑回已看区域可立即恢复清晰。
+- 画布仍只在单块 ROI 上叠加，缓存只负责回看命中，不改变显示层级。
+- 新增 `ROICacheTests`；版本号 0.8.3 → 0.8.4（build 24）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -259,6 +266,8 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.8.2：2306×34131 长截图在 3200% 下 ROI 高清层正常触发，文字清晰。
 - 0.8.3：30 个测试通过。
 - 0.8.3：2306×34131 长截图在 3200% 上下滚动，ROI 跟随视口更新，滚动后的文字仍清晰。
+- 0.8.4：33 个测试通过。
+- 0.8.4：2306×34131 长截图在 3200% 滑走再滑回，0.15 秒内直接显示缓存 ROI，不再经历模糊→清晰。
 
 ## 尚未执行
 

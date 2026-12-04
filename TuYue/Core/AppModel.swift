@@ -74,6 +74,7 @@ final class AppModel: ObservableObject {
     private var roiDebounceTask: Task<Void, Never>?
     private var roiToken = UUID()
     private var orientedSizeCache: (itemID: String, size: CGSize)?
+    private let roiCache = ROICache()
     private var activeSecurityScope: URL?
     private var currentFolderURL: URL?
     private var toastTask: Task<Void, Never>?
@@ -780,7 +781,19 @@ final class AppModel: ObservableObject {
             return
         }
 
-        // 已覆盖当前可见区域时无需重新解码。
+        // 最近看过的区域直接命中缓存，滑回来不再重新解码。
+        if let cached = roiCache.entry(for: item.id, containing: visible) {
+            roiDebounceTask?.cancel()
+            roiTask?.cancel()
+            roiToken = UUID()
+            if roiImage !== cached.image || roiSourceRect != cached.rect {
+                roiImage = cached.image
+                roiSourceRect = cached.rect
+            }
+            return
+        }
+
+        // 已在画布上的区域也无需重新解码。
         if roiImage != nil, roiSourceRect.contains(visible) {
             return
         }
@@ -826,6 +839,7 @@ final class AppModel: ObservableObject {
                     !self.hasEdits
                 else { return }
                 if let result {
+                    self.roiCache.insert(result.image, rect: result.rect, for: itemID)
                     self.roiImage = result.image
                     self.roiSourceRect = result.rect
                 }
@@ -1060,6 +1074,7 @@ final class AppModel: ObservableObject {
 
     private func loadCurrentImage() {
         clearROI()
+        roiCache.removeAll()
         orientedSizeCache = nil
         guard let item = currentItem else {
             currentImage = nil
