@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **1.0.0**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **1.0.1**。
 
 ## 构建结果
 
@@ -216,6 +216,12 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 外部对比图设置时申请独立安全作用域，切换/清除/交换/退出时释放。
 - 新增 `BookmarkStoreTests`；版本号 0.8.5 → 0.9.0（build 26）。
 
+## 1.0.1 变更
+
+- 恢复窗口左上角标准红绿灯；红色关闭按钮改为走统一的 `closeMainWindow` 逻辑，未保存编辑会确认，并按退出设置决定关闭/退出。
+- 保留红绿灯的最小化、全屏按钮；标题栏仍透明隐藏，画布保持全屏。
+- 版本号 1.0.0 → 1.0.1（build 28）。
+
 ## 1.0.0 变更
 
 - App 重命名为「看图」，Bundle ID 改为 `com.jiawang.kantu`，产品名、窗口标题、设置文案与文档同步更新。
@@ -304,6 +310,7 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 1.0.0：DMG 挂载为“看图”，App 可从 DMG 启动并打开文件夹；菜单栏/窗口标题均为“看图”。
 - 1.0.0：App 为 arm64 + x86_64 通用二进制，Bundle ID `com.jiawang.kantu`。
 - 1.0.0：DMG/ZIP 的 SHA256SUMS 校验通过；当前 ad-hoc 产物被 Gatekeeper 拒绝，需 Developer ID 签名/公证后才能公开分发。
+- 1.0.1：标准红绿灯显示正常；点红色关闭弹出未保存编辑确认，取消后窗口保留。
 
 ## 尚未执行
 

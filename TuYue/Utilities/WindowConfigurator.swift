@@ -35,9 +35,13 @@ struct WindowConfigurator: NSViewRepresentable {
             window.setFrame(frame, display: true)
         }
 
-        // The image owns the whole content area. Window commands remain available from the menu.
-        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].forEach {
-            window.standardWindowButton($0)?.isHidden = true
+        // 保留标准红绿灯；关闭按钮走统一的关闭逻辑，确保未保存确认和退出设置生效。
+        if let close = window.standardWindowButton(.closeButton) {
+            close.isHidden = false
+            close.target = NSApp.delegate
+            close.action = #selector(AppDelegate.closeWindowFromMenu(_:))
         }
+        window.standardWindowButton(.miniaturizeButton)?.isHidden = false
+        window.standardWindowButton(.zoomButton)?.isHidden = false
     }
 }

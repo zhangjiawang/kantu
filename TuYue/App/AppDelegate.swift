@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func closeWindowFromMenu(_ sender: Any?) {
+    @objc func closeWindowFromMenu(_ sender: Any?) {
         guard let window = NSApp.keyWindow else { return }
         if window.title == "看图" {
             closeMainWindow(window)
