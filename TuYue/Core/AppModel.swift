@@ -76,6 +76,8 @@ final class AppModel: ObservableObject {
     private var orientedSizeCache: (itemID: String, size: CGSize)?
     private let roiCache = ROICache()
     private var activeSecurityScope: URL?
+    private var compareLeftScope: URL?
+    private var compareRightScope: URL?
     private var currentFolderURL: URL?
     private var toastTask: Task<Void, Never>?
     private var trashOperations = UndoStack<TrashOperation>()
@@ -206,6 +208,8 @@ final class AppModel: ObservableObject {
         guard confirmDiscardEdits(action: "打开其他图片") else { return }
         compareLeftExternal = nil
         compareRightExternal = nil
+        stopScope(&compareLeftScope)
+        stopScope(&compareRightScope)
         scanTask?.cancel()
         previewTask?.cancel()
         fullResolutionTask?.cancel()
@@ -226,9 +230,11 @@ final class AppModel: ObservableObject {
 
         activeSecurityScope?.stopAccessingSecurityScopedResource()
         activeSecurityScope = nil
-        if url.startAccessingSecurityScopedResource() {
-            activeSecurityScope = url
+        let scopeURL = isDirectory ? folder : url
+        if scopeURL.startAccessingSecurityScopedResource() {
+            activeSecurityScope = scopeURL
         }
+        BookmarkStore.save(scopeURL)
 
         scanTask = Task { [weak self] in
             guard let self else { return }
@@ -266,8 +272,19 @@ final class AppModel: ObservableObject {
                 // 被更新的打开请求取代，保持新请求的状态。
             } catch {
                 guard self.currentLoadToken == token else { return }
-                self.isScanning = false
-                self.loadError = "无法读取文件夹：\(error.localizedDescription)"
+                if !isDirectory {
+                    // 沙盒下只拿到单文件授权时，无法枚举父目录，退化为单图浏览。
+                    self.images = [ImageItem(url: url)]
+                    self.currentIndex = 0
+                    self.isScanning = false
+                    self.resetEditStateForNewImage()
+                    self.mode = .browse
+                    self.loadCurrentImage()
+                    self.revealToolbar()
+                } else {
+                    self.isScanning = false
+                    self.loadError = "无法读取文件夹：\(error.localizedDescription)"
+                }
             }
         }
     }
@@ -502,8 +519,8 @@ final class AppModel: ObservableObject {
     private func removeFromLibrary(_ item: ImageItem, wasCurrent: Bool) {
         guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
         images.remove(at: index)
-        if compareLeftExternal?.id == item.id { compareLeftExternal = nil }
-        if compareRightExternal?.id == item.id { compareRightExternal = nil }
+        if compareLeftExternal?.id == item.id { clearCompareExternal(side: .left) }
+        if compareRightExternal?.id == item.id { clearCompareExternal(side: .right) }
 
         guard !images.isEmpty else {
             currentIndex = 0
@@ -585,30 +602,36 @@ final class AppModel: ObservableObject {
 
     func setCompareLeft(_ index: Int) {
         guard images.indices.contains(index) else { return }
-        compareLeftExternal = nil
+        clearCompareExternal(side: .left)
         compareLeftIndex = index
         compareActiveSide = .left
     }
 
     func setCompareRight(_ index: Int) {
         guard images.indices.contains(index) else { return }
-        compareRightExternal = nil
+        clearCompareExternal(side: .right)
         compareRightIndex = index
         compareActiveSide = .right
     }
 
     func setCompareExternal(_ url: URL, side: CompareSide) {
+        let accessed = url.startAccessingSecurityScopedResource()
         guard CGImageSourceCreateWithURL(url as CFURL, nil) != nil else {
+            if accessed { url.stopAccessingSecurityScopedResource() }
             showToast("无法读取这张图片")
             return
         }
         let item = ImageItem(url: url)
         switch side {
         case .left:
+            stopScope(&compareLeftScope)
             compareLeftExternal = item
+            compareLeftScope = accessed ? url : nil
             compareActiveSide = .left
         case .right:
+            stopScope(&compareRightScope)
             compareRightExternal = item
+            compareRightScope = accessed ? url : nil
             compareActiveSide = .right
         }
         compareZoomScale = 1
@@ -619,9 +642,31 @@ final class AppModel: ObservableObject {
 
     func clearCompareExternal(side: CompareSide) {
         switch side {
-        case .left: compareLeftExternal = nil
-        case .right: compareRightExternal = nil
+        case .left:
+            stopScope(&compareLeftScope)
+            compareLeftExternal = nil
+        case .right:
+            stopScope(&compareRightScope)
+            compareRightExternal = nil
         }
+    }
+
+    private func stopScope(_ scope: inout URL?) {
+        scope?.stopAccessingSecurityScopedResource()
+        scope = nil
+    }
+
+    func stopSecurityScopes() {
+        activeSecurityScope?.stopAccessingSecurityScopedResource()
+        activeSecurityScope = nil
+        stopScope(&compareLeftScope)
+        stopScope(&compareRightScope)
+    }
+
+    func restoreLastOpenedItemIfNeeded() {
+        guard images.isEmpty, currentFolderURL == nil, !isScanning else { return }
+        guard let url = BookmarkStore.resolve() else { return }
+        open(url: url)
     }
 
     func chooseExternalCompareImage(for side: CompareSide) {
@@ -644,14 +689,14 @@ final class AppModel: ObservableObject {
         guard images.count > 1 else { return }
         switch compareActiveSide {
         case .left:
-            compareLeftExternal = nil
+            clearCompareExternal(side: .left)
             compareLeftIndex = adjacentIndex(
                 from: compareLeftIndex,
                 direction: direction,
                 excluding: compareRightIndex
             )
         case .right:
-            compareRightExternal = nil
+            clearCompareExternal(side: .right)
             compareRightIndex = adjacentIndex(
                 from: compareRightIndex,
                 direction: direction,
@@ -717,6 +762,10 @@ final class AppModel: ObservableObject {
         let leftExternal = compareLeftExternal
         compareLeftExternal = compareRightExternal
         compareRightExternal = leftExternal
+
+        let leftScope = compareLeftScope
+        compareLeftScope = compareRightScope
+        compareRightScope = leftScope
 
         let leftZoom = compareLeftZoomScale
         compareLeftZoomScale = compareRightZoomScale

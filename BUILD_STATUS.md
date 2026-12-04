@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.5**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.9.0**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 36 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 37 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -208,6 +208,14 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 切换到 ROI/整图时立即清理旧显示与 ROI 缓存；ROI 模式仍保留 0.8.4 的历史缓存。
 - 新增大图模式设置测试；版本号 0.8.4 → 0.8.5（build 25）。
 
+## 0.9.0 变更
+
+- 启用 App Sandbox：`com.apple.security.app-sandbox`、`com.apple.security.files.user-selected.read-write`、`com.apple.security.files.bookmarks.app-scope`。
+- 新增 `BookmarkStore`：保存/恢复最近打开项的安全作用域书签；启动后自动恢复上次文件夹/图片。
+- 打开文件夹或图片时持有 security-scoped access；沙盒下只拿到单文件授权无法枚举父目录时，退化为单图浏览。
+- 外部对比图设置时申请独立安全作用域，切换/清除/交换/退出时释放。
+- 新增 `BookmarkStoreTests`；版本号 0.8.5 → 0.9.0（build 26）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -279,6 +287,10 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.8.5：36 个测试通过。
 - 0.8.5：2306×34131 长截图默认整图模式放大到 3200%，上下滚动保持清晰，无重新加载；进程 RSS 约 584 MB。
 - 0.8.5：80MP 原图在当前 32 GB 机器预算内整图解码，长边 10000、位图 305.2 MB，基准峰值 688 MB。
+- 0.9.0：37 个测试通过。
+- 0.9.0：`codesign` 显示 App Sandbox、用户选择读写、app-scope bookmarks entitlement。
+- 0.9.0：沙盒下通过 LaunchServices 打开 `TestImages` 文件夹成功。
+- 0.9.0：退出后空启动，自动恢复上次打开的文件夹并显示图片。
 
 ## 尚未执行
 

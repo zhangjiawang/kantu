@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.9.0（已完成，2026-12-04）
+
+沙盒与书签：启用 App Sandbox 和用户选择文件读写；`BookmarkStore` 保存上次打开项的 security-scoped bookmark，启动后恢复。打开文件夹/单文件、外部对比图分别持有/释放安全作用域；单文件授权无法枚举父目录时退化为单图浏览。Developer ID 签名、公证与正式 Bundle ID 待证书/域名确定后处理。
+
 ### Native 0.8.5（已完成，2026-12-04）
 
 大图体验回退方案：`LargeImageSettings` 默认整图优先，ROI 改为可选；`ImageDecodePolicy` 按物理内存给出整图预算，32 GB 约 120 MP，超过才降采样；整图单边上限提高到 65536。Canvas 绘制时只裁出可见源区域，避免 CoreGraphics 对超大整图走降采样路径；78MP 长截图整图滚动保持稳定清晰。

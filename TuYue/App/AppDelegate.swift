@@ -14,12 +14,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             self?.installCloseMenuHandler()
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            AppModel.shared.restoreLastOpenedItemIfNeeded()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
+        AppModel.shared.stopSecurityScopes()
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {

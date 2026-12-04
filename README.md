@@ -1,6 +1,6 @@
 # 图阅（TuYue）原生 macOS 项目
 
-**当前版本：** 原生开发版 0.8.5  
+**当前版本：** 原生开发版 0.9.0  
 **技术栈：** Swift、SwiftUI、AppKit、ImageIO  
 **最低系统：** macOS 15.0  
 **产品基线：** 以 V0.8 交互原型为准
@@ -31,9 +31,10 @@
 - **防误操作（0.5.1）：** 有未导出编辑时，切换图片、打开其他图片、移到废纸篓或退出 App 都会二次确认。
 - **导出（0.5）：** 另存为 PNG / JPEG / HEIC / TIFF，默认保存到原图所在目录，禁止覆盖原文件。
 - **色彩与元数据（0.6.3）：** 16-bit 与 Display P3 尽量保留；CMYK/灰度安全转换到 RGB；导出保留 EXIF/GPS/TIFF/DPI/ICC，并将方向归一化为 1。
-- **测试（0.6.3）：** 新增 `TuYueTests`，覆盖色彩管线、导出元数据、裁剪、平移边界、缓存键、ROI、画布重绘、ROI 缓存与大图模式；`./test.sh` 一键执行，当前 36 项。
+- **测试（0.6.3）：** 新增 `TuYueTests`，覆盖色彩管线、导出元数据、裁剪、平移边界、缓存键、ROI、画布重绘、ROI 缓存与大图模式；`./test.sh` 一键执行，当前 37 项。
 - **缩略图磁盘缓存（0.7）：** 网格/胶片条优先读磁盘缩略图；按 URL + 修改时间 + 尺寸生成键，PNG 原子写入，512 MB 上限并按修改时间清理。
 - **捏合锚点（0.7）：** 设置中可选「窗口中心 / 鼠标指针」，默认窗口中心；比较模式仍始终跟随指针。
+- **沙盒与书签（0.9）：** 已启用 App Sandbox；打开文件夹/图片和外部对比图使用 security-scoped access；上次打开项通过 bookmark 持久化，启动时自动恢复。
 - **大图显示模式（0.8.5）：** 默认「整图优先」，按物理内存预算解码（32 GB 约 120 MP），滚动全程稳定；超过预算才降采样。设置中可切换「局部高清」ROI 模式。
 - **ROI 高清浏览（0.8.1）：** 局部高清模式只解码可见区域，平移/缩放防抖更新，ROI 位图上限 2400 万像素。
 - **ROI 历史缓存（0.8.4）：** 局部高清模式下，最近浏览过的 ROI 区域按 LRU 保留（约 192 MB），滑回已看区域直接命中。
@@ -143,7 +144,9 @@ TuYueTests/
 ├── ThumbnailDiskCacheTests.swift
 ├── ZoomSettingsTests.swift
 ├── CompareExternalTests.swift
-└── ImageDecodePolicyTests.swift
+├── ImageDecodePolicyTests.swift
+├── LargeImageSettingsTests.swift
+└── BookmarkStoreTests.swift
 
 Benchmarks/
 └── main.swift          # 性能基准命令行工具（独立 target）
@@ -162,13 +165,14 @@ benchmark.sh            # 构建并运行性能基准
 
 ## 当前限制（如实标注）
 
-- 这是 0.8.5 原生开发版，不是已签名/公证的 `.app` 安装包。
+- 这是 0.9.0 原生开发版，不是已签名/公证的 `.app` 安装包。
 - 已在 macOS 26.6.2 / Xcode 27.2 / Swift 6.4.2 上通过 `xcodebuild` 编译并实际启动；浏览、网格、双图比较三种模式已用测试图片验证。真实触控板双指捏合、双指滚动和三指系统拖移仍未在 MacBook 触控板上逐项验收，请按 `docs/MAC_ACCEPTANCE_CHECKLIST.md` 完成。
 - 图片主画布采用预览优先：首次按窗口像素尺寸解码（最长边不超过 4096），默认整图模式在放大到 100% 以上解码整图；超过物理内存预算（32 GB 约 120 MP）才降采样。局部高清模式改为预览 + ROI。50MP JPEG 打开时进程常驻内存约 140 MB，放大后峰值约 470 MB，切图后会释放上一张原图。导出仍可能因预算降采样，尚未实现导出分块。
 - 网格/胶片条缩略图使用内存 + 磁盘二级缓存（`~/Library/Caches/com.example.TuYue/Thumbnails`，上限 512 MB）；首次冷启动仍需解码原图。
 - 比较模式的两侧始终以画面中心对齐；对于构图不同的图片，同步平移只能保证相同的像素位移，不能保证相同的内容区域。
 - 批量处理、颜色/亮度调整、编辑历史尚未实现；文件移动到其他文件夹也未实现。
-- 当前未启用 App Sandbox。若后续上架 Mac App Store，需要增加安全作用域书签、沙盒文件授权和相关测试。
+- 已启用 App Sandbox，并通过 security-scoped bookmark 恢复上次打开项；外部对比图使用临时安全作用域，未持久化到下次启动。
+- Bundle ID 仍为 `com.example.TuYue`，尚未配置 Developer ID 签名、Hardened Runtime 或公证；这些需要开发者证书，当前仍是 ad-hoc 本机构建。
 - RAW 格式是否能解码取决于 macOS ImageIO 对具体相机编码的支持，不能仅凭扩展名保证。
 
 ## 文档
