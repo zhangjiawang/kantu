@@ -10,7 +10,7 @@
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
 | 单元测试 | `./test.sh`（Debug） | 64 个测试通过，`** TEST SUCCEEDED **` |
 
-App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
+Debug 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行；Release 由 `release.sh` 生成 arm64 + x86_64 通用包。
 
 ## 0.2 变更
 

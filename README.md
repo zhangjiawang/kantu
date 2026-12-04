@@ -10,7 +10,7 @@
 - 原生 macOS 窗口：隐藏标题栏但保留标准红绿灯，图片画布占满窗口内容区域；红色关闭按钮走未保存编辑确认和退出设置。
 - 应用图标：深色玻璃底 + 薄荷绿相框与山景，按 macOS 26 满幅 squircle 规范设计，避免系统白底托盘。
 - 单图沉浸式浏览：默认不显示工具栏、缩略图和信息面板。
-- 悬浮 Liquid Glass 风格主工具栏：浏览模式鼠标移动后显示；网格和比较模式持续显示。
+- 悬浮 Liquid Glass 风格主工具栏：浏览模式鼠标移到窗口顶部时显示；网格和比较模式持续显示。
 - Finder 文件打开事件、打开图片面板、打开文件夹面板。
 - 同目录图片连续浏览，支持方向键。
 - 图片缩放：触控板捏合、工具栏缩放、适合窗口；浏览模式以画布中心为锚点，比较模式跟随指针位置，锚点在捏合开始时固定，缩放过程不会漂移。
@@ -126,7 +126,9 @@ TuYue/
 │       ├── ImageCache.swift
 │       ├── ThumbnailDiskCache.swift
 │       ├── ImageDecodePolicy.swift
-│       └── CompareItemResolver.swift
+│       ├── CompareItemResolver.swift
+│       ├── AnimationDecoder.swift
+│       └── AnimationFrameCache.swift
 ├── Views/
 │   ├── ContentView.swift
 │   ├── ImageCanvasView.swift
@@ -137,14 +139,18 @@ TuYue/
 │   ├── SettingsView.swift
 │   ├── FilmstripView.swift
 │   ├── InspectorView.swift
-│   └── ThumbnailView.swift
-└── Utilities/
-    ├── GlassStyle.swift
-    ├── ViewportMath.swift
-    ├── UndoStack.swift
-    ├── WindowBehaviorSettings.swift
-    ├── WindowConfigurator.swift
-    └── ZoomSettings.swift
+│   ├── ThumbnailView.swift
+│   └── AnimationPlayer.swift
+├── Utilities/
+│   ├── GlassStyle.swift
+│   ├── ViewportMath.swift
+│   ├── UndoStack.swift
+│   ├── WindowBehaviorSettings.swift
+│   ├── WindowConfigurator.swift
+│   ├── ZoomSettings.swift
+│   ├── LargeImageSettings.swift
+│   └── BookmarkStore.swift
+└── TuYue.entitlements   # App Sandbox / 用户选择文件权限
 
 TuYueTests/
 ├── TestSupport.swift
@@ -156,11 +162,16 @@ TuYueTests/
 ├── ZoomSettingsTests.swift
 ├── CompareExternalTests.swift
 ├── ImageDecodePolicyTests.swift
+├── InteractiveImageNSViewTests.swift
+├── ROICacheTests.swift
 ├── LargeImageSettingsTests.swift
-└── BookmarkStoreTests.swift
+├── BookmarkStoreTests.swift
+├── AnimationDecoderTests.swift
+└── AnimationPlayerTests.swift
 
 Benchmarks/
 └── main.swift          # 性能基准命令行工具（独立 target）
+docs/archive/             # 动图 2.0 方案历史稿
 run.sh                  # 构建并启动 App
 test.sh                 # 构建并运行单元测试
 benchmark.sh            # 构建并运行性能基准
@@ -178,7 +189,7 @@ RELEASE.md              # 独立分发与签名说明
 
 ## 当前限制（如实标注）
 
-- 代码版本 1.0.0；当前仓库内 `release.sh` 在无开发者证书时产出 ad-hoc、未公证的 DMG/ZIP，正式外部分发前需要 Developer ID 签名 + 公证。
+- 代码版本 1.1.0；当前仓库内 `release.sh` 在无开发者证书时产出 ad-hoc、未公证的 DMG/ZIP，正式外部分发前需要 Developer ID 签名 + 公证。
 - 已在 macOS 26.6.2 / Xcode 27.2 / Swift 6.4.2 上通过 `xcodebuild` 编译并实际启动；浏览、网格、双图比较三种模式已用测试图片验证。真实触控板双指捏合、双指滚动和三指系统拖移仍未在 MacBook 触控板上逐项验收，请按 `docs/MAC_ACCEPTANCE_CHECKLIST.md` 完成。
 - 图片主画布采用预览优先：首次按窗口像素尺寸解码（最长边不超过 4096），默认整图模式在放大到 100% 以上解码整图；超过物理内存预算（32 GB 约 120 MP）才降采样。局部高清模式改为预览 + ROI。50MP JPEG 打开时进程常驻内存约 140 MB，放大后峰值约 470 MB，切图后会释放上一张原图。导出仍可能因预算降采样，尚未实现导出分块。
 - 网格/胶片条缩略图使用内存 + 磁盘二级缓存（`~/Library/Containers/com.jiawang.kantu/Data/Library/Caches/com.jiawang.kantu/Thumbnails`（沙盒容器内），上限 512 MB）；首次冷启动仍需解码原图。
@@ -197,6 +208,7 @@ RELEASE.md              # 独立分发与签名说明
 - `docs/MAC_ACCEPTANCE_CHECKLIST.md`：需要在真实 Mac 上完成的验收清单。
 - `docs/PERFORMANCE_BASELINE.md`：性能基准环境、方法与基线数据。
 - [RELEASE.md](RELEASE.md)：独立分发、签名、公证与 GitHub Release 步骤。
+- `docs/archive/ANIMATION_2.0_01.md`、`docs/archive/ANIMATION_2.0_02.md`：动图 2.0 方案历史稿。
 
 ## 参考原型
 
