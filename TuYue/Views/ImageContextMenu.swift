@@ -15,10 +15,12 @@ struct ImageContextMenu: View {
             model.reveal(for: item)
         }
 
-        Divider()
+        if model.images.contains(where: { $0.id == item.id }) {
+            Divider()
 
-        Button("移到废纸篓", role: .destructive) {
-            model.moveToTrash(for: item)
+            Button("移到废纸篓", role: .destructive) {
+                model.moveToTrash(for: item)
+            }
         }
         if model.canUndoFileOperation {
             Button("撤销移入废纸篓") {

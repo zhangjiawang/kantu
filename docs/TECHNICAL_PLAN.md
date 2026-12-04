@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.7.1（已完成，2026-12-04）
+
+跨目录对比：比较模式每侧可持有一个外部 `ImageItem`，通过打开面板或 Finder 拖入设置；`compareLeftItem/compareRightItem` 统一解析外部图与图库索引，A/B 菜单、画布、交换和目标图操作复用该解析。外部图不进入图库，移入废纸篓引导回 Finder。
+
 ### Native 0.7.0（已完成，2026-12-04）
 
 缩略图磁盘缓存与浏览锚点：`ThumbnailDiskCache` actor 以 URL+mtime+尺寸为键缓存 PNG，原子写入并按容量清理；`ThumbnailView` 走 `thumbnailAsync` 二级缓存。`PinchAnchorMode` 增加窗口中心/鼠标指针设置，浏览画布读取 UserDefaults，比较模式固定指针。新增缓存与设置测试。

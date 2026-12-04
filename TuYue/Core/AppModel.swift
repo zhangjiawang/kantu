@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
     @Published var sortOrder: ImageSortOrder = .name
     @Published var compareLeftIndex = 0
     @Published var compareRightIndex = 1
+    @Published private(set) var compareLeftExternal: ImageItem?
+    @Published private(set) var compareRightExternal: ImageItem?
     @Published var compareActiveSide: CompareSide = .left
     @Published var syncCompareZoom = true
     @Published var compareZoomScale: CGFloat = 1
@@ -108,6 +110,14 @@ final class AppModel: ObservableObject {
         return images[currentIndex]
     }
 
+    var compareLeftItem: ImageItem? {
+        compareLeftExternal ?? (images.indices.contains(compareLeftIndex) ? images[compareLeftIndex] : nil)
+    }
+
+    var compareRightItem: ImageItem? {
+        compareRightExternal ?? (images.indices.contains(compareRightIndex) ? images[compareRightIndex] : nil)
+    }
+
     /// 画布显示的图片；有未保存编辑时使用渲染后的版本。
     var displayImage: CGImage? {
         editState.isIdentity ? currentImage : (editedImage ?? currentImage)
@@ -116,8 +126,7 @@ final class AppModel: ObservableObject {
     /// 当前操作目标：浏览/网格用选中图片，比较模式用 A/B 中当前选中的一侧。
     var targetItem: ImageItem? {
         if mode == .compare {
-            let index = compareActiveSide == .left ? compareLeftIndex : compareRightIndex
-            return images.indices.contains(index) ? images[index] : nil
+            return compareActiveSide == .left ? compareLeftItem : compareRightItem
         }
         return currentItem
     }
@@ -184,6 +193,8 @@ final class AppModel: ObservableObject {
 
     func open(url: URL) {
         guard confirmDiscardEdits(action: "打开其他图片") else { return }
+        compareLeftExternal = nil
+        compareRightExternal = nil
         scanTask?.cancel()
         previewTask?.cancel()
         fullResolutionTask?.cancel()
@@ -284,9 +295,12 @@ final class AppModel: ObservableObject {
 
     func setMode(_ newMode: ViewerMode) {
         if newMode == .compare, mode != .compare {
-            // 进入比较模式时，左侧跟随当前正在浏览的图片。
-            compareLeftIndex = currentIndex
-            if images.count > 1,
+            // 进入比较模式时，左侧跟随当前正在浏览的图片；外部选择保留。
+            if compareLeftExternal == nil {
+                compareLeftIndex = currentIndex
+            }
+            if compareRightExternal == nil,
+               images.count > 1,
                !images.indices.contains(compareRightIndex) || compareRightIndex == compareLeftIndex {
                 compareRightIndex = adjacentIndex(
                     from: compareLeftIndex,
@@ -394,6 +408,10 @@ final class AppModel: ObservableObject {
 
     func moveToTrash(for item: ImageItem?) {
         guard let item else { return }
+        guard images.contains(where: { $0.id == item.id }) else {
+            showToast("外部对比图请在 Finder 中处理")
+            return
+        }
         if hasUnsavedWork, currentItem?.id == item.id, !confirmDiscardEdits(action: "移到废纸篓") {
             return
         }
@@ -472,6 +490,8 @@ final class AppModel: ObservableObject {
     private func removeFromLibrary(_ item: ImageItem, wasCurrent: Bool) {
         guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
         images.remove(at: index)
+        if compareLeftExternal?.id == item.id { compareLeftExternal = nil }
+        if compareRightExternal?.id == item.id { compareRightExternal = nil }
 
         guard !images.isEmpty else {
             currentIndex = 0
@@ -553,14 +573,54 @@ final class AppModel: ObservableObject {
 
     func setCompareLeft(_ index: Int) {
         guard images.indices.contains(index) else { return }
+        compareLeftExternal = nil
         compareLeftIndex = index
         compareActiveSide = .left
     }
 
     func setCompareRight(_ index: Int) {
         guard images.indices.contains(index) else { return }
+        compareRightExternal = nil
         compareRightIndex = index
         compareActiveSide = .right
+    }
+
+    func setCompareExternal(_ url: URL, side: CompareSide) {
+        guard CGImageSourceCreateWithURL(url as CFURL, nil) != nil else {
+            showToast("无法读取这张图片")
+            return
+        }
+        let item = ImageItem(url: url)
+        switch side {
+        case .left:
+            compareLeftExternal = item
+            compareActiveSide = .left
+        case .right:
+            compareRightExternal = item
+            compareActiveSide = .right
+        }
+        compareZoomScale = 1
+        compareLeftZoomScale = 1
+        compareRightZoomScale = 1
+        resetComparePan()
+    }
+
+    func clearCompareExternal(side: CompareSide) {
+        switch side {
+        case .left: compareLeftExternal = nil
+        case .right: compareRightExternal = nil
+        }
+    }
+
+    func chooseExternalCompareImage(for side: CompareSide) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "用于比较"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        setCompareExternal(url, side: side)
     }
 
     func setCompareActiveSide(_ side: CompareSide) {
@@ -572,12 +632,14 @@ final class AppModel: ObservableObject {
         guard images.count > 1 else { return }
         switch compareActiveSide {
         case .left:
+            compareLeftExternal = nil
             compareLeftIndex = adjacentIndex(
                 from: compareLeftIndex,
                 direction: direction,
                 excluding: compareRightIndex
             )
         case .right:
+            compareRightExternal = nil
             compareRightIndex = adjacentIndex(
                 from: compareRightIndex,
                 direction: direction,
@@ -635,10 +697,14 @@ final class AppModel: ObservableObject {
     }
 
     func swapCompareSides() {
-        guard images.count > 1 else { return }
+        guard compareLeftItem != nil || compareRightItem != nil else { return }
         let leftIndex = compareLeftIndex
         compareLeftIndex = compareRightIndex
         compareRightIndex = leftIndex
+
+        let leftExternal = compareLeftExternal
+        compareLeftExternal = compareRightExternal
+        compareRightExternal = leftExternal
 
         let leftZoom = compareLeftZoomScale
         compareLeftZoomScale = compareRightZoomScale

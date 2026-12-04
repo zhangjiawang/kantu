@@ -24,16 +24,16 @@ struct CompareView: View {
         HStack(spacing: 1) {
             comparePane(
                 title: "A",
-                index: model.compareLeftIndex,
-                otherIndex: model.compareRightIndex,
+                item: model.compareLeftItem,
+                otherItem: model.compareRightItem,
                 side: .left,
                 zoom: leftZoom,
                 pan: leftPan
             )
             comparePane(
                 title: "B",
-                index: model.compareRightIndex,
-                otherIndex: model.compareLeftIndex,
+                item: model.compareRightItem,
+                otherItem: model.compareLeftItem,
                 side: .right,
                 zoom: rightZoom,
                 pan: rightPan
@@ -48,14 +48,12 @@ struct CompareView: View {
     @ViewBuilder
     private func comparePane(
         title: String,
-        index: Int,
-        otherIndex: Int,
+        item: ImageItem?,
+        otherItem: ImageItem?,
         side: CompareSide,
         zoom: Binding<CGFloat>,
         pan: Binding<CGPoint>
     ) -> some View {
-        let item = model.images.indices.contains(index) ? model.images[index] : nil
-        let otherItem = model.images.indices.contains(otherIndex) ? model.images[otherIndex] : nil
         let isActive = model.compareActiveSide == side
 
         VStack(spacing: 0) {
@@ -78,6 +76,15 @@ struct CompareView: View {
                         Button(image.name) {
                             if side == .left { model.setCompareLeft(imageIndex) }
                             else { model.setCompareRight(imageIndex) }
+                        }
+                    }
+                    Divider()
+                    Button("选择其他图片…") {
+                        model.chooseExternalCompareImage(for: side)
+                    }
+                    if (side == .left ? model.compareLeftExternal : model.compareRightExternal) != nil {
+                        Button("移除此侧外部图片") {
+                            model.clearCompareExternal(side: side)
                         }
                     }
                 } label: {
@@ -147,6 +154,11 @@ struct CompareView: View {
         }
         .background(Color(red: 0.07, green: 0.082, blue: 0.09))
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first else { return false }
+            model.setCompareExternal(url, side: side)
+            return true
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .stroke(
