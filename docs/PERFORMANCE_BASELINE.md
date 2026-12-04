@@ -58,7 +58,7 @@
 ## 0.7.0 补充
 
 - 网格/胶片条缩略图新增磁盘二级缓存；冷启动后首次访问仍解码，后续启动直接读取小图。
-- 缓存目录（0.7.0 时）：`~/Library/Caches/com.example.TuYue/Thumbnails`；0.9.0 启用沙盒后位于容器 `~/Library/Containers/com.example.TuYue/Data/Library/Caches/` 下。上限 512 MB，按修改时间清理。
+- 缓存目录（0.7.0 时）：`~/Library/Caches/com.example.TuYue/Thumbnails`；0.9.0 启用沙盒后位于容器 `~/Library/Containers/com.jiawang.kantu/Data/Library/Caches/` 下。上限 512 MB，按修改时间清理。
 
 ## 0.8.0 补充
 

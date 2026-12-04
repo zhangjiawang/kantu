@@ -71,6 +71,13 @@
 - [ ] CMYK/灰度图可正常旋转、翻转、裁剪并导出为 RGB。
 - [ ] JPEG 导出保留 EXIF 拍摄时间、GPS、TIFF 机身信息、DPI，Orientation 为 1。
 
+## 独立分发
+
+- [ ] `release.sh` 生成的 DMG 可挂载，拖入 Applications 后可启动。
+- [ ] ZIP 解压后 app 可启动。
+- [ ] 有 Developer ID 时签名、公证、staple 和 Gatekeeper 验证通过。
+- [ ] 官网/GitHub 上的 DMG/ZIP 与 SHA256SUMS 一致。
+
 ## 沙盒与书签
 
 - [ ] App Sandbox 开启后，可通过打开面板打开图片/文件夹。

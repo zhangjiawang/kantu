@@ -6,7 +6,7 @@ struct TuYueApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Window("图阅", id: "main") {
+        Window("看图", id: "main") {
             ContentView(model: model)
                 .frame(minWidth: 860, minHeight: 560)
                 .background(WindowConfigurator())

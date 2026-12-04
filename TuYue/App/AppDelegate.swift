@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         guard
             let window = event.window,
-            window.title == "图阅",
+            window.title == "看图",
             !event.isARepeat,
             window.attachedSheet == nil,
             NSApp.modalWindow == nil,
@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func closeWindowFromMenu(_ sender: Any?) {
         guard let window = NSApp.keyWindow else { return }
-        if window.title == "图阅" {
+        if window.title == "看图" {
             closeMainWindow(window)
         } else {
             window.performClose(nil)
@@ -135,10 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         if AppModel.shared.isCropping {
             alert.messageText = "当前裁剪尚未应用"
-            alert.informativeText = "退出图阅会丢失当前裁剪。"
+            alert.informativeText = "退出看图会丢失当前裁剪。"
         } else {
             alert.messageText = "当前图片有未导出的编辑"
-            alert.informativeText = "退出图阅会丢失旋转、翻转或裁剪的修改。"
+            alert.informativeText = "退出看图会丢失旋转、翻转或裁剪的修改。"
         }
         alert.alertStyle = .warning
         alert.addButton(withTitle: "取消")

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 构建并启动图阅（Debug）。
+# 构建并启动看图（Debug）。
 # 用法：./run.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -15,4 +15,4 @@ xcodebuild \
   ONLY_ACTIVE_ARCH=YES \
   build
 
-open "build/Build/Products/Debug/TuYue.app"
+open "build/Build/Products/Debug/看图.app"

@@ -1,6 +1,6 @@
-# 图阅（TuYue）原生 macOS 项目
+# 看图（TuYue）原生 macOS 项目
 
-**当前版本：** 原生开发版 0.9.0  
+**当前版本：** 1.0.0  
 **技术栈：** Swift、SwiftUI、AppKit、ImageIO  
 **最低系统：** macOS 15.0  
 **产品基线：** 以 V0.8 交互原型为准
@@ -38,11 +38,21 @@
 - **大图显示模式（0.8.5）：** 默认「整图优先」，按物理内存预算解码（32 GB 约 120 MP），滚动全程稳定；超过预算才降采样。设置中可切换「局部高清」ROI 模式。
 - **ROI 高清浏览（0.8.1）：** 局部高清模式只解码可见区域，平移/缩放防抖更新，ROI 位图上限 2400 万像素。
 - **ROI 历史缓存（0.8.4）：** 局部高清模式下，最近浏览过的 ROI 区域按 LRU 保留（约 192 MB），滑回已看区域直接命中。
-- **窗口行为（0.6）：** 可在设置中开启/关闭「按 Esc 关闭窗口」和「关闭窗口时退出图阅」；后者开启时关闭窗口会同步移除 Dock 图标。全屏时 Esc 先退出全屏；裁剪层内 Esc 或「取消」会先确认是否放弃裁剪；网格搜索框有内容时 Esc 也能关闭窗口。
+- **窗口行为（0.6）：** 可在设置中开启/关闭「按 Esc 关闭窗口」和「关闭窗口时退出看图」；后者开启时关闭窗口会同步移除 Dock 图标。全屏时 Esc 先退出全屏；裁剪层内 Esc 或「取消」会先确认是否放弃裁剪；网格搜索框有内容时 Esc 也能关闭窗口。
 - **渐进式加载（0.2）：** 先按窗口像素尺寸解码预览图，放大到 100% 以上再在后台解码原图。
 - **内存缓存（0.2）：** `NSCache` 按 URL + 目标尺寸 + 修改时间缓存，上限 256 MB；切图时释放上一张原图缓存。
 - **相邻预加载（0.2）：** 预加载前后各两张预览图，切图时取消过期任务。
 - **可取消目录枚举（0.2）：** 文件夹扫描在后台执行，打开新目录会取消旧任务，UI 不冻结。
+
+## 独立分发（DMG / ZIP）
+
+本项目按官网 / GitHub 独立分发准备，暂不上架 Mac App Store：
+
+```bash
+./release.sh
+```
+
+产物在 `dist/`：`看图-1.0.0.dmg`、`看图-1.0.0.zip`、`SHA256SUMS`。正式发布需要 Developer ID 签名和公证，详见 [RELEASE.md](RELEASE.md)。
 
 ## 在 Mac 上运行
 
@@ -52,7 +62,7 @@
 ./run.sh
 ```
 
-脚本会用本机架构执行 `xcodebuild`（Debug），然后打开 `build/Build/Products/Debug/TuYue.app`。当前工程使用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），无需 Apple Developer Team 即可在本机运行。
+脚本会用本机架构执行 `xcodebuild`（Debug），然后打开 `build/Build/Products/Debug/看图.app`。当前工程使用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），无需 Apple Developer Team 即可在本机运行。
 
 也可以在 Xcode 中运行：
 
@@ -68,7 +78,7 @@ xcodebuild -project TuYue.xcodeproj -scheme TuYue -configuration Debug \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
 ```
 
-如果要通过 Finder 双击图片打开图阅，可以先在 Finder 中对一张图片选择“打开方式 → 其他…”，选中图阅并设置默认应用。项目的 `Info.plist` 已声明 `public.image` 文档类型，但 Launch Services 的首次注册需要在 Mac 上实际安装/运行后验证。
+如果要通过 Finder 双击图片打开看图，可以先在 Finder 中对一张图片选择“打开方式 → 其他…”，选中看图并设置默认应用。项目的 `Info.plist` 已声明 `public.image` 文档类型，但 Launch Services 的首次注册需要在 Mac 上实际安装/运行后验证。
 
 ## 手势约定
 
@@ -94,7 +104,7 @@ xcodebuild -project TuYue.xcodeproj -scheme TuYue -configuration Debug \
 | ⌘K | 裁剪 |
 | Esc | 退出全屏 / 确认放弃裁剪 / 关闭窗口（按设置） |
 | ⌘W | 关闭窗口（按设置决定是否退出） |
-| ⌘Q | 退出图阅 |
+| ⌘Q | 退出看图 |
 
 图片本身不再响应单指拖动。系统“三指拖移”会把三指动作合成为普通鼠标拖动，因此应用无法区分单指与三指：拖动图片区域（含三指）都会移动窗口，这也是 macOS 无标题栏窗口的标准行为。
 
@@ -153,6 +163,8 @@ Benchmarks/
 run.sh                  # 构建并启动 App
 test.sh                 # 构建并运行单元测试
 benchmark.sh            # 构建并运行性能基准
+release.sh              # Release / DMG / ZIP / 公证打包
+RELEASE.md              # 独立分发与签名说明
 ```
 
 ## 性能基准
@@ -165,14 +177,14 @@ benchmark.sh            # 构建并运行性能基准
 
 ## 当前限制（如实标注）
 
-- 这是 0.9.0 原生开发版，不是已签名/公证的 `.app` 安装包。
+- 代码版本 1.0.0；当前仓库内 `release.sh` 在无开发者证书时产出 ad-hoc、未公证的 DMG/ZIP，正式外部分发前需要 Developer ID 签名 + 公证。
 - 已在 macOS 26.6.2 / Xcode 27.2 / Swift 6.4.2 上通过 `xcodebuild` 编译并实际启动；浏览、网格、双图比较三种模式已用测试图片验证。真实触控板双指捏合、双指滚动和三指系统拖移仍未在 MacBook 触控板上逐项验收，请按 `docs/MAC_ACCEPTANCE_CHECKLIST.md` 完成。
 - 图片主画布采用预览优先：首次按窗口像素尺寸解码（最长边不超过 4096），默认整图模式在放大到 100% 以上解码整图；超过物理内存预算（32 GB 约 120 MP）才降采样。局部高清模式改为预览 + ROI。50MP JPEG 打开时进程常驻内存约 140 MB，放大后峰值约 470 MB，切图后会释放上一张原图。导出仍可能因预算降采样，尚未实现导出分块。
-- 网格/胶片条缩略图使用内存 + 磁盘二级缓存（`~/Library/Containers/com.example.TuYue/Data/Library/Caches/com.example.TuYue/Thumbnails`（沙盒容器内），上限 512 MB）；首次冷启动仍需解码原图。
+- 网格/胶片条缩略图使用内存 + 磁盘二级缓存（`~/Library/Containers/com.jiawang.kantu/Data/Library/Caches/com.jiawang.kantu/Thumbnails`（沙盒容器内），上限 512 MB）；首次冷启动仍需解码原图。
 - 比较模式的两侧始终以画面中心对齐；对于构图不同的图片，同步平移只能保证相同的像素位移，不能保证相同的内容区域。
 - 批量处理、颜色/亮度调整、编辑历史尚未实现；文件移动到其他文件夹也未实现。
 - 已启用 App Sandbox，并通过 security-scoped bookmark 恢复上次打开项；外部对比图使用临时安全作用域，未持久化到下次启动。
-- Bundle ID 仍为 `com.example.TuYue`，尚未配置 Developer ID 签名、Hardened Runtime 或公证；这些需要开发者证书，当前仍是 ad-hoc 本机构建。
+- Bundle ID 为 `com.jiawang.kantu`；Release 已启用 Hardened Runtime，但尚未配置 Developer ID 签名与公证（需要开发者证书）。
 - RAW 格式是否能解码取决于 macOS ImageIO 对具体相机编码的支持，不能仅凭扩展名保证。
 
 ## 文档
@@ -180,7 +192,8 @@ benchmark.sh            # 构建并运行性能基准
 - `docs/TECHNICAL_PLAN.md`：技术架构与后续路线。
 - `docs/INTERACTION_SPEC.md`：交互和窗口行为规范。
 - `docs/MAC_ACCEPTANCE_CHECKLIST.md`：需要在真实 Mac 上完成的验收清单。
-- `docs/PERFORMANCE_BASELINE.md`：0.2 性能基准环境、方法与基线数据。
+- `docs/PERFORMANCE_BASELINE.md`：性能基准环境、方法与基线数据。
+- [RELEASE.md](RELEASE.md)：独立分发、签名、公证与 GitHub Release 步骤。
 
 ## 参考原型
 
@@ -188,4 +201,4 @@ benchmark.sh            # 构建并运行性能基准
 
 ## 发布前配置
 
-Xcode 工程当前使用占位 Bundle Identifier：`com.example.TuYue`。正式签名、升级或分发前，请替换为你自己的唯一标识，并配置 Apple Developer Team。
+Bundle Identifier 已设为 `com.jiawang.kantu`。正式签名、升级或分发前，请配置 Apple Developer Team，并按 [RELEASE.md](RELEASE.md) 完成 Developer ID 签名与公证。

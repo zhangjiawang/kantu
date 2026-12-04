@@ -144,7 +144,7 @@ func row(_ name: String, _ milliseconds: Double, _ note: String = "") {
     print("\(padded)\(time)\(note)")
 }
 
-print("图阅 0.8 性能基准")
+print("看图 1.0 性能基准")
 print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(architectureName())")
 print("素材生成 \(format(setupMs))（6000×4000 / 8688×5792 / 10000×8000 JPEG，500 个文件）")
 print(String(repeating: "─", count: 72))

@@ -74,7 +74,7 @@ struct SettingsView: View {
 
             Section {
                 Toggle("按 Esc 关闭窗口", isOn: $escapeClosesWindow)
-                Toggle("关闭窗口时退出图阅", isOn: $quitWhenWindowCloses)
+                Toggle("关闭窗口时退出看图", isOn: $quitWhenWindowCloses)
             } header: {
                 Text("窗口")
             } footer: {

@@ -1,12 +1,12 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.9.0**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **1.0.0**。
 
 ## 构建结果
 
 | 目标 | 命令 | 结果 |
 |---|---|---|
-| App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
+| App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/看图.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
 | 单元测试 | `./test.sh`（Debug） | 37 个测试通过，`** TEST SUCCEEDED **` |
 
@@ -114,7 +114,7 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 
 ## 0.6.0 变更（用户反馈）
 
-- 设置新增「窗口」分组：「按 Esc 关闭窗口」「关闭窗口时退出图阅」，默认开启，写入 UserDefaults。
+- 设置新增「窗口」分组：「按 Esc 关闭窗口」「关闭窗口时退出看图」，默认开启，写入 UserDefaults。
 - Esc 在浏览/比较模式下关闭窗口；裁剪层内优先取消裁剪；网格模式忽略 Esc，避免与搜索框冲突。
 - 关闭主窗口时按设置决定是否 `NSApp.terminate`：开启则移除 Dock 图标，关闭则只关窗口，App 留在 Dock，点击 Dock 可重新打开。
 - 将系统「关闭」菜单项的 action 重定向到自定义逻辑，⌘W 也经过未导出编辑确认和退出设置；Settings 窗口的 ⌘W 仍只关闭自身。
@@ -216,6 +216,14 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 外部对比图设置时申请独立安全作用域，切换/清除/交换/退出时释放。
 - 新增 `BookmarkStoreTests`；版本号 0.8.5 → 0.9.0（build 26）。
 
+## 1.0.0 变更
+
+- App 重命名为「看图」，Bundle ID 改为 `com.jiawang.kantu`，产品名、窗口标题、设置文案与文档同步更新。
+- 新增 `release.sh`：arm64 + x86_64 Release 构建、Developer ID 可选签名、公证可选、DMG / ZIP / SHA256SUMS。
+- 新增 [RELEASE.md](RELEASE.md)：官网/GitHub 独立分发、签名公证、上传步骤与 Gatekeeper 说明。
+- Release 关闭 `CODE_SIGN_INJECT_BASE_ENTITLEMENTS`，ad-hoc 产物不再带 `get-task-allow`。
+- 版本号 0.9.0 → 1.0.0（build 27）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -291,6 +299,11 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.9.0：`codesign` 显示 App Sandbox、用户选择读写、app-scope bookmarks entitlement。
 - 0.9.0：沙盒下通过 LaunchServices 打开 `TestImages` 文件夹成功。
 - 0.9.0：退出后空启动，自动恢复上次打开的文件夹并显示图片。
+- 1.0.0：37 个测试在「看图」产品名下通过。
+- 1.0.0：`release.sh` 生成 DMG/ZIP/SHA256SUMS；无开发者证书时明确标注 ad-hoc/未公证。
+- 1.0.0：DMG 挂载为“看图”，App 可从 DMG 启动并打开文件夹；菜单栏/窗口标题均为“看图”。
+- 1.0.0：App 为 arm64 + x86_64 通用二进制，Bundle ID `com.jiawang.kantu`。
+- 1.0.0：DMG/ZIP 的 SHA256SUMS 校验通过；当前 ad-hoc 产物被 Gatekeeper 拒绝，需 Developer ID 签名/公证后才能公开分发。
 
 ## 尚未执行
 
