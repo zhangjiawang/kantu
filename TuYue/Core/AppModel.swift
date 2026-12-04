@@ -67,6 +67,7 @@ final class AppModel: ObservableObject {
     private var fullResolutionTarget: String?
     private var fullResolutionLoadedFor: String?
     private var lastFullResolutionURL: URL?
+    private var downsampledNoticeItemID: String?
     private var editRenderTask: Task<Void, Never>?
     private var editRenderToken = UUID()
     private var activeSecurityScope: URL?
@@ -111,11 +112,11 @@ final class AppModel: ObservableObject {
     }
 
     var compareLeftItem: ImageItem? {
-        compareLeftExternal ?? (images.indices.contains(compareLeftIndex) ? images[compareLeftIndex] : nil)
+        CompareItemResolver.item(external: compareLeftExternal, images: images, index: compareLeftIndex)
     }
 
     var compareRightItem: ImageItem? {
-        compareRightExternal ?? (images.indices.contains(compareRightIndex) ? images[compareRightIndex] : nil)
+        CompareItemResolver.item(external: compareRightExternal, images: images, index: compareRightIndex)
     }
 
     /// 画布显示的图片；有未保存编辑时使用渲染后的版本。
@@ -894,7 +895,9 @@ final class AppModel: ObservableObject {
             }
             do {
                 try ImageEditor.write(rendered, to: url, type: type, sourceURL: item.url)
-                self?.showToast("已导出：\(url.lastPathComponent)")
+                let metadata = ImageDecoder.metadata(at: item.url)
+                let downsampled = max(metadata.pixelWidth, metadata.pixelHeight) > max(rendered.width, rendered.height)
+                self?.showToast("已导出：\(url.lastPathComponent)\(downsampled ? "（超大图已降采样）" : "")")
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 self?.showToast("导出失败：\(error.localizedDescription)")
@@ -1025,6 +1028,14 @@ final class AppModel: ObservableObject {
             self.lastFullResolutionURL = url
             self.currentImage = full
             self.rebuildEditedImage()
+
+            if self.downsampledNoticeItemID != itemID {
+                let metadata = ImageDecoder.metadata(at: url)
+                if max(metadata.pixelWidth, metadata.pixelHeight) > max(full.width, full.height) {
+                    self.downsampledNoticeItemID = itemID
+                    self.showToast("图片超过 \(ImageDecodePolicy.thresholdDescription)，已降采样显示")
+                }
+            }
         }
     }
 

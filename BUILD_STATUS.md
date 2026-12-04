@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.7.1**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.0**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 22 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 26 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -163,6 +163,14 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 新增 `CompareExternalTests`，覆盖外部选择、交换与清理。
 - 版本号 0.7.0 → 0.7.1（build 19）。
 
+## 0.8.0 变更
+
+- 新增 `ImageDecodePolicy`：原图解码上限 6400 万像素、单边 16384，超过后按比例降采样。
+- `ImageDecoder.fullImage` 使用该策略；超大图放大时显示降采样提示，导出成功提示中标注「超大图已降采样」。
+- 抽出 `CompareItemResolver`，把比较侧「外部图优先、否则图库索引」的解析从 AppModel 移出，作为拆分 AppModel 的第一步。
+- 基准新增 10000×8000（80MP）场景，验证解码长边被限制在 8944、位图约 244 MB。
+- 新增 `ImageDecodePolicyTests`；版本号 0.7.1 → 0.8.0（build 20）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -221,6 +229,8 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.7.0：21 个单元测试通过（含磁盘缓存读写/清理、锚点默认值与 UserDefaults）。
 - 0.7.0：打开含 5 张图的文件夹并进入网格，磁盘缓存目录生成 5 个缩略图文件（约 20 KB）。
 - 0.7.1：22 个单元测试通过；外部 A/B 选择、交换和清理测试通过。
+- 0.8.0：26 个单元测试通过。
+- 0.8.0：80MP 基准原图解码 737.9 ms，输出长边 8944（约 64MP），位图 244.1 MB，进程峰值 628 MB。
 
 ## 尚未执行
 

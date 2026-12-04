@@ -66,11 +66,15 @@ enum ImageDecoder {
         return image
     }
 
-    /// 用户放大到 100% 以上时按需解码的原始分辨率图片。
+    /// 用户放大到 100% 以上时按需解码的原图；超大图按保护阈值降采样。
     static func fullImage(at url: URL) -> CGImage? {
-        guard let maxDimension = pixelSize(at: url) else { return nil }
-        let key = imageKey(for: url, maxPixelSize: maxDimension)
-        let image = decode(at: url, maxPixelSize: maxDimension)
+        guard let dimensions = pixelDimensions(at: url) else { return nil }
+        let maxPixelSize = ImageDecodePolicy.maxPixelSize(
+            width: dimensions.width,
+            height: dimensions.height
+        )
+        let key = imageKey(for: url, maxPixelSize: maxPixelSize)
+        let image = decode(at: url, maxPixelSize: maxPixelSize)
         if image != nil {
             rememberFullKey(key, for: url)
         }
@@ -192,7 +196,7 @@ enum ImageDecoder {
         return "\(path)|\(stamp)"
     }
 
-    private static func pixelSize(at url: URL) -> Int? {
+    private static func pixelDimensions(at url: URL) -> (width: Int, height: Int)? {
         guard
             let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
@@ -200,8 +204,13 @@ enum ImageDecoder {
 
         let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-        let maxDimension = max(width, height)
-        return maxDimension > 0 ? maxDimension : nil
+        guard width > 0, height > 0 else { return nil }
+        return (width, height)
+    }
+
+    private static func pixelSize(at url: URL) -> Int? {
+        guard let dimensions = pixelDimensions(at: url) else { return nil }
+        return max(dimensions.width, dimensions.height)
     }
 
     private static func readMetadata(at url: URL) -> ImageMetadata {

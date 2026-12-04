@@ -114,11 +114,13 @@ func writeImage(_ image: CGImage, to url: URL, type: UTType, quality: Double) th
 let setupStart = DispatchTime.now().uptimeNanoseconds
 let image24URL = root.appendingPathComponent("photo-24mp.jpg")
 let image50URL = root.appendingPathComponent("photo-50mp.jpg")
+let image80URL = root.appendingPathComponent("photo-80mp.jpg")
 let scanFolder = root.appendingPathComponent("scan-folder", isDirectory: true)
 try FileManager.default.createDirectory(at: scanFolder, withIntermediateDirectories: true)
 
 try writeImage(makeTestImage(width: 6000, height: 4000), to: image24URL, type: .jpeg, quality: 0.9)
 try writeImage(makeTestImage(width: 8688, height: 5792), to: image50URL, type: .jpeg, quality: 0.88)
+try writeImage(makeTestImage(width: 10000, height: 8000), to: image80URL, type: .jpeg, quality: 0.86)
 
 // 只用于目录枚举，不需要真实图片内容。
 for index in 0..<500 {
@@ -142,9 +144,9 @@ func row(_ name: String, _ milliseconds: Double, _ note: String = "") {
     print("\(padded)\(time)\(note)")
 }
 
-print("图阅 0.2 性能基准")
+print("图阅 0.8 性能基准")
 print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(architectureName())")
-print("素材生成 \(format(setupMs))（6000×4000 / 8688×5792 JPEG，500 个文件）")
+print("素材生成 \(format(setupMs))（6000×4000 / 8688×5792 / 10000×8000 JPEG，500 个文件）")
 print(String(repeating: "─", count: 72))
 print("场景".padding(toLength: 38, withPad: " ", startingAt: 0) + "耗时".padding(toLength: 12, withPad: " ", startingAt: 0) + "备注")
 
@@ -229,6 +231,14 @@ let full50Ms = elapsedMs {
     full50 = ImageDecoder.fullImage(at: image50URL)
 }
 row("50MP 原图解码（冷）", full50Ms, "位图 \(String(format: "%.1f", bitmapMB(full50))) MB")
+notePeak()
+
+ImageDecoder.clearCaches()
+var full80: CGImage?
+let full80Ms = elapsedMs {
+    full80 = ImageDecoder.fullImage(at: image80URL)
+}
+row("80MP 原图解码（保护阈值）", full80Ms, "位图 \(String(format: "%.1f", bitmapMB(full80))) MB · 长边 \(full80?.width ?? 0)")
 notePeak()
 
 print(String(repeating: "─", count: 72))
