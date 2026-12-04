@@ -5,5 +5,17 @@ DerivedData/
 xcuserdata/
 build/
 build-bench/
-dist/
 build-release/
+dist/
+
+# 本地开发与内部资料，不发布
+TuYueTests/
+Benchmarks/
+docs/
+DesignReference/
+BUILD_STATUS.md
+RELEASE.md
+run.sh
+test.sh
+benchmark.sh
+release.sh
