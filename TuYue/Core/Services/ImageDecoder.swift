@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import CoreGraphics
+import CoreImage
 
 struct ImageMetadata {
     let pixelWidth: Int
@@ -24,13 +25,23 @@ struct ImageMetadata {
 enum ImageDecoder {
     private static let imageCache = ImageCache.shared
     private static let metadataCache = NSCache<NSString, MetadataBox>()
+    private static let orientedSizeCache = NSCache<NSString, SizeBox>()
     private static let fullKeyLock = NSLock()
     private static var fullImageKeys: [String: String] = [:]
+    private static let roiContext = CIContext(options: [.cacheIntermediates: false])
 
     private final class MetadataBox {
         let value: ImageMetadata
 
         init(_ value: ImageMetadata) {
+            self.value = value
+        }
+    }
+
+    private final class SizeBox {
+        let value: CGSize
+
+        init(_ value: CGSize) {
             self.value = value
         }
     }
@@ -109,6 +120,81 @@ enum ImageDecoder {
         )
     }
 
+    /// 按归一化区域解码原图局部，用于超大图浏览时的 ROI 高清层。
+    static func roiAsync(
+        at url: URL,
+        normalizedRect: CGRect,
+        priority: TaskPriority = .userInitiated
+    ) async -> (image: CGImage, rect: CGRect)? {
+        let task = Task.detached(priority: priority) { () -> (CGImage, CGRect)? in
+            guard !Task.isCancelled else { return nil }
+            guard let ciImage = CIImage(
+                contentsOf: url,
+                options: [.applyOrientationProperty: true]
+            ) else { return nil }
+
+            let extent = ciImage.extent
+            guard extent.width > 0, extent.height > 0 else { return nil }
+            let clamped = normalizedRect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard clamped.width > 0, clamped.height > 0 else { return nil }
+
+            let pixelRect = CGRect(
+                x: (clamped.minX * extent.width).rounded(.down),
+                y: (clamped.minY * extent.height).rounded(.down),
+                width: max(1, (clamped.width * extent.width).rounded(.down)),
+                height: max(1, (clamped.height * extent.height).rounded(.down))
+            ).intersection(extent)
+            guard pixelRect.width >= 1, pixelRect.height >= 1 else { return nil }
+
+            // Core Image 原点在左下，归一化矩形原点在左上。
+            let ciRect = CGRect(
+                x: pixelRect.minX,
+                y: extent.height - pixelRect.maxY,
+                width: pixelRect.width,
+                height: pixelRect.height
+            )
+            let cropped = ciImage.cropped(to: ciRect)
+            let colorSpace = ciImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)
+            guard let image = roiContext.createCGImage(
+                cropped,
+                from: ciRect,
+                format: .RGBA8,
+                colorSpace: colorSpace
+            ) else { return nil }
+
+            return (image, CGRect(
+                x: pixelRect.minX / extent.width,
+                y: (extent.height - pixelRect.maxY) / extent.height,
+                width: pixelRect.width / extent.width,
+                height: pixelRect.height / extent.height
+            ))
+        }
+        return await withTaskCancellationHandler(
+            operation: { await task.value },
+            onCancel: { task.cancel() }
+        )
+    }
+
+    /// 应用 EXIF 方向后的像素尺寸。
+    static func orientedPixelSize(at url: URL) -> CGSize? {
+        let key = "\(fileSignature(for: url))|orientedSize"
+        if let cached = orientedSizeCache.object(forKey: key as NSString) {
+            return cached.value
+        }
+        guard
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return nil }
+        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        guard width > 0, height > 0 else { return nil }
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let swapped = [5, 6, 7, 8].contains(orientation)
+        let value = CGSize(width: swapped ? height : width, height: swapped ? width : height)
+        orientedSizeCache.setObject(SizeBox(value), forKey: key as NSString, cost: 1)
+        return value
+    }
+
     // MARK: - 元数据
 
     static func metadata(at url: URL) -> ImageMetadata {
@@ -124,6 +210,7 @@ enum ImageDecoder {
     static func clearCaches() {
         imageCache.removeAll()
         metadataCache.removeAllObjects()
+        orientedSizeCache.removeAllObjects()
         fullKeyLock.lock()
         fullImageKeys.removeAll()
         fullKeyLock.unlock()

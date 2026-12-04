@@ -70,11 +70,17 @@ final class AppModel: ObservableObject {
     private var downsampledNoticeItemID: String?
     private var editRenderTask: Task<Void, Never>?
     private var editRenderToken = UUID()
+    private var roiTask: Task<Void, Never>?
+    private var roiDebounceTask: Task<Void, Never>?
+    private var roiToken = UUID()
+    private var orientedSizeCache: (itemID: String, size: CGSize)?
     private var activeSecurityScope: URL?
     private var currentFolderURL: URL?
     private var toastTask: Task<Void, Never>?
     private var trashOperations = UndoStack<TrashOperation>()
     @Published private(set) var minimumWindowWidth: CGFloat = 0
+    @Published private(set) var roiImage: CGImage?
+    @Published private(set) var roiSourceRect: CGRect = .zero
     var isPresentingConfirmation = false
     private var defaultsObserver: NSObjectProtocol?
 
@@ -318,6 +324,7 @@ final class AppModel: ObservableObject {
 
         mode = newMode
         if newMode != .browse {
+            clearROI()
             showFilmstrip = false
             showInspector = false
             showToolbar = true
@@ -731,6 +738,113 @@ final class AppModel: ObservableObject {
     /// 已应用的编辑或尚未应用的裁剪都算未保存内容。
     var hasUnsavedWork: Bool { hasEdits || isCropping }
 
+    var currentImageNeedsROI: Bool {
+        guard let size = currentOrientedPixelSize() else { return false }
+        return ImageDecodePolicy.needsROI(width: Int(size.width), height: Int(size.height))
+    }
+
+    private func currentOrientedPixelSize() -> CGSize? {
+        guard let item = currentItem else { return nil }
+        if let cached = orientedSizeCache, cached.itemID == item.id {
+            return cached.size
+        }
+        guard let size = ImageDecoder.orientedPixelSize(at: item.url) else { return nil }
+        orientedSizeCache = (item.id, size)
+        return size
+    }
+
+    /// 浏览画布报告可见区域；只有超大图放大到足够程度才请求 ROI。
+    func updateViewport(_ viewport: ImageViewport) {
+        guard
+            mode == .browse,
+            !isCropping,
+            !hasEdits,
+            currentImageNeedsROI,
+            let item = currentItem
+        else {
+            clearROI()
+            return
+        }
+
+        let visible = viewport.visibleRect
+        guard visible.width > 0, visible.height > 0 else {
+            clearROI()
+            return
+        }
+
+        let sourceSize = currentOrientedPixelSize() ?? CGSize(width: 1, height: 1)
+        let sourcePixels = Double(visible.width * visible.height)
+            * Double(sourceSize.width * sourceSize.height)
+        guard sourcePixels <= Double(ImageDecodePolicy.maxROIPixels) else {
+            clearROI()
+            return
+        }
+
+        // 已覆盖当前可见区域时无需重新解码。
+        if roiImage != nil, roiSourceRect.contains(visible) {
+            return
+        }
+
+        var requestRect = visible.insetBy(
+            dx: -visible.width * 0.1,
+            dy: -visible.height * 0.1
+        ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let expandedPixels = Double(requestRect.width * requestRect.height)
+            * Double(sourceSize.width * sourceSize.height)
+        if expandedPixels > Double(ImageDecodePolicy.maxROIPixels) {
+            requestRect = visible
+        }
+
+        roiDebounceTask?.cancel()
+        let token = UUID()
+        roiToken = token
+        let itemID = item.id
+        let url = item.url
+
+        roiDebounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard
+                let self,
+                !Task.isCancelled,
+                self.roiToken == token,
+                self.currentItem?.id == itemID,
+                self.mode == .browse,
+                !self.isCropping,
+                !self.hasEdits
+            else { return }
+
+            self.roiTask?.cancel()
+            self.roiTask = Task { [weak self] in
+                let result = await ImageDecoder.roiAsync(at: url, normalizedRect: requestRect)
+                guard
+                    let self,
+                    !Task.isCancelled,
+                    self.roiToken == token,
+                    self.currentItem?.id == itemID,
+                    self.mode == .browse,
+                    !self.isCropping,
+                    !self.hasEdits
+                else { return }
+                if let result {
+                    self.roiImage = result.image
+                    self.roiSourceRect = result.rect
+                }
+            }
+        }
+    }
+
+    private func clearROI() {
+        roiDebounceTask?.cancel()
+        roiDebounceTask = nil
+        roiTask?.cancel()
+        roiTask = nil
+        roiToken = UUID()
+        if roiImage != nil || roiSourceRect != .zero {
+            roiImage = nil
+            roiSourceRect = .zero
+        }
+    }
+
     func rotateClockwise() {
         applyEditTransform {
             $0.rotationQuarterTurns = ($0.rotationQuarterTurns + 1) % 4
@@ -769,6 +883,7 @@ final class AppModel: ObservableObject {
 
     func resetEdits() {
         guard hasEdits else { return }
+        clearROI()
         editRenderTask?.cancel()
         editRenderToken = UUID()
         editedImage = nil
@@ -807,6 +922,7 @@ final class AppModel: ObservableObject {
 
     func beginCrop() {
         guard mode == .browse, currentItem != nil, let base = currentImage else { return }
+        clearROI()
         cropSourceImage = ImageEditor.transformed(
             base,
             rotationQuarterTurns: editState.rotationQuarterTurns,
@@ -820,6 +936,7 @@ final class AppModel: ObservableObject {
 
     func applyCrop(_ rect: CGRect) {
         guard isCropping else { return }
+        clearROI()
         isCropping = false
         cropSourceImage = nil
 
@@ -942,6 +1059,8 @@ final class AppModel: ObservableObject {
     // MARK: - 渐进式图片加载
 
     private func loadCurrentImage() {
+        clearROI()
+        orientedSizeCache = nil
         guard let item = currentItem else {
             currentImage = nil
             return
@@ -1002,6 +1121,8 @@ final class AppModel: ObservableObject {
     /// 放大到 100% 以上时，在后台解码原图并替换画布内容。
     private func loadFullResolutionIfNeeded() {
         guard let item = currentItem, zoomScale > 1.05 else { return }
+        // 超大图走预览 + ROI，不再整图解码。
+        guard !currentImageNeedsROI else { return }
         guard fullResolutionTarget != item.id else { return }
         fullResolutionTarget = item.id
 

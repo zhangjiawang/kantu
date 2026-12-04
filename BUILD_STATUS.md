@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.0**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.8.1**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 26 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 28 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -171,6 +171,14 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 基准新增 10000×8000（80MP）场景，验证解码长边被限制在 8944、位图约 244 MB。
 - 新增 `ImageDecodePolicyTests`；版本号 0.7.1 → 0.8.0（build 20）。
 
+## 0.8.1 变更
+
+- 浏览模式超大图改为「预览全图 + 可见区域 ROI」：不再整图降采样替换画布。
+- ROI 通过 `CIImage` 区域裁剪 + `CIContext` 渲染，只解码可见附近区域；`ImageViewport` 从画布回调可见矩形，AppModel 120ms 防抖、取消过期任务，ROI 位图上限 2400 万像素。
+- ROI 覆盖层按归一化源矩形叠加到预览画布，平移/缩放同步；超出 ROI 覆盖范围或缩小到全图时回退预览。
+- 超大图不再触发整图 fullImage 解码；导出仍走现有 6400 万像素保护。
+- 新增 ROI 解码与阈值测试；版本号 0.8.0 → 0.8.1（build 21）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -231,6 +239,8 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.7.1：22 个单元测试通过；外部 A/B 选择、交换和清理测试通过。
 - 0.8.0：26 个单元测试通过。
 - 0.8.0：80MP 基准原图解码 737.9 ms，输出长边 8944（约 64MP），位图 244.1 MB，进程峰值 628 MB。
+- 0.8.1：28 个单元测试通过。
+- 0.8.1：80MP 图在 1100×760 窗口放大到 1184%，ROI 高清层叠加无接缝；ROI 解码 2000×1500 区域约 70 ms、峰值约 55 MB（Core Image 软件渲染）。
 
 ## 尚未执行
 

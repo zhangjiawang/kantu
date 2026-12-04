@@ -180,7 +180,12 @@ struct ContentView: View {
             image: model.displayImage,
             imageID: model.currentItem.map { "\($0.id)#\(model.editRevision)" },
             zoomScale: $model.zoomScale,
-            zoomAnchor: pinchAnchor == .pointer ? .pointer : .center
+            zoomAnchor: pinchAnchor == .pointer ? .pointer : .center,
+            roiImage: model.roiImage,
+            roiSourceRect: model.roiSourceRect,
+            onViewportChanged: { viewport in
+                self.model.updateViewport(viewport)
+            }
         )
         .background(Color.black)
         .ignoresSafeArea()

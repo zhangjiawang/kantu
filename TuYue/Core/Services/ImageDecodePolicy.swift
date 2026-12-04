@@ -6,9 +6,17 @@ enum ImageDecodePolicy {
     static let maxFullResolutionPixels = 64_000_000
     /// 单边上限，避免极端长图超过 CoreGraphics/图层纹理限制。
     static let maxFullResolutionDimension = 16_384
+    /// 浏览模式 ROI 的位图上限（约 24MP），只解可见区域。
+    static let maxROIPixels = 24_000_000
 
     static var thresholdDescription: String {
         "6400 万像素 / 单边 16384"
+    }
+
+    static func needsROI(width: Int, height: Int) -> Bool {
+        guard width > 0, height > 0 else { return false }
+        return width * height > maxFullResolutionPixels
+            || max(width, height) > maxFullResolutionDimension
     }
 
     /// 返回 ImageIO 应使用的最大边长；小图保持原尺寸。

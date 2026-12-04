@@ -20,4 +20,10 @@ final class ImageDecodePolicyTests: XCTestCase {
     func testInvalidDimensionsFallback() {
         XCTAssertEqual(ImageDecodePolicy.maxPixelSize(width: 0, height: 0), 1)
     }
+
+    func testNeedsROIThresholds() {
+        XCTAssertFalse(ImageDecodePolicy.needsROI(width: 6000, height: 4000))
+        XCTAssertTrue(ImageDecodePolicy.needsROI(width: 20000, height: 10000))
+        XCTAssertTrue(ImageDecodePolicy.needsROI(width: 30000, height: 1000))
+    }
 }

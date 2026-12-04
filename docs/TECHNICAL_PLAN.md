@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.8.1（已完成，2026-12-04）
+
+浏览模式 ROI：预览图作 overview；画布回调归一化可见矩形；AppModel 仅当源区域不超过 2400 万像素时，用 `CIImage` 裁剪 + `CIContext` 渲染可见区域，120ms 防抖并取消过期任务；NSView 将 ROI 按源矩形叠加到预览上。超大图不再整图 fullImage 解码，导出仍保留 6400 万像素保护。
+
 ### Native 0.8.0（已完成，2026-12-04）
 
 大图保护与拆分起步：`ImageDecodePolicy` 统一 6400 万像素/16384 长边阈值，`ImageDecoder.fullImage` 超出时降采样并保留方向；浏览与导出提示降采样。抽出 `CompareItemResolver` 作为比较状态拆分第一步。80MP 基准验证长边 8944、位图 244 MB、峰值 628 MB；分块解码仍待评估。

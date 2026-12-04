@@ -30,6 +30,50 @@ final class ImageDecoderTests: XCTestCase {
         XCTAssertEqual(full.colorSpace?.model, .rgb)
     }
 
+    func testROIDecodesVisibleRegionAtFullResolution() async throws {
+        let url = TestSupport.temporaryURL(extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 200,
+            height: 100,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        context.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
+        try TestSupport.write(try XCTUnwrap(context.makeImage()), to: url, type: .png)
+
+        let result = await ImageDecoder.roiAsync(
+            at: url,
+            normalizedRect: CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        )
+        let image = try XCTUnwrap(result?.image)
+        XCTAssertEqual(image.width, 100)
+        XCTAssertEqual(image.height, 100)
+        let rect = try XCTUnwrap(result?.rect)
+        XCTAssertEqual(rect.minX, 0.5, accuracy: 0.01)
+
+        let sample = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        sample.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let pixel = sample.data!.assumingMemoryBound(to: UInt8.self)
+        XCTAssertGreaterThan(pixel[1], pixel[0])
+    }
+
     func testCacheKeySeparatesPixelSizes() throws {
         let url = TestSupport.temporaryURL(extension: "png")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -6,6 +6,13 @@ enum ImageZoomAnchor {
     case pointer
 }
 
+struct ImageViewport {
+    /// 归一化可见区域，原点在左上。
+    let visibleRect: CGRect
+    /// 当前预览图一个像素对应多少视图点。
+    let scale: CGFloat
+}
+
 struct ImageCanvasView: NSViewRepresentable {
     let image: CGImage?
     let imageID: String?
@@ -21,6 +28,11 @@ struct ImageCanvasView: NSViewRepresentable {
     var resetTransformOnImageChange: Bool = true
     /// 捏合缩放的锚点：浏览模式围绕中心，比较模式跟随指针。
     var zoomAnchor: ImageZoomAnchor = .center
+    /// 超大图放大时叠加的高清局部图。
+    var roiImage: CGImage?
+    /// ROI 在整图坐标系中的归一化矩形，原点左上。
+    var roiSourceRect: CGRect = .zero
+    var onViewportChanged: ((ImageViewport) -> Void)?
 
     init(
         image: CGImage?,
@@ -30,7 +42,10 @@ struct ImageCanvasView: NSViewRepresentable {
         panOffset: Binding<CGPoint>? = nil,
         imagePixelSize: CGSize? = nil,
         resetTransformOnImageChange: Bool = true,
-        zoomAnchor: ImageZoomAnchor = .center
+        zoomAnchor: ImageZoomAnchor = .center,
+        roiImage: CGImage? = nil,
+        roiSourceRect: CGRect = .zero,
+        onViewportChanged: ((ImageViewport) -> Void)? = nil
     ) {
         self.image = image
         self.imageID = imageID
@@ -40,6 +55,9 @@ struct ImageCanvasView: NSViewRepresentable {
         self.imagePixelSize = imagePixelSize
         self.resetTransformOnImageChange = resetTransformOnImageChange
         self.zoomAnchor = zoomAnchor
+        self.roiImage = roiImage
+        self.roiSourceRect = roiSourceRect
+        self.onViewportChanged = onViewportChanged
     }
 
     func makeNSView(context: Context) -> InteractiveImageNSView {
@@ -71,6 +89,9 @@ struct ImageCanvasView: NSViewRepresentable {
         nsView.fitScaleOverride = fitScaleOverride
         nsView.resetTransformOnImageChange = resetTransformOnImageChange
         nsView.zoomAnchor = zoomAnchor
+        nsView.roiImage = roiImage
+        nsView.roiSourceRect = roiSourceRect
+        nsView.onViewportChanged = onViewportChanged
     }
 }
 
@@ -93,6 +114,9 @@ final class InteractiveImageNSView: NSView {
     }
     var resetTransformOnImageChange = true
     var zoomAnchor: ImageZoomAnchor = .center
+    var roiImage: CGImage?
+    var roiSourceRect: CGRect = .zero
+    var onViewportChanged: ((ImageViewport) -> Void)?
     var onZoomChanged: ((CGFloat) -> Void)?
     var onPanChanged: ((CGPoint) -> Void)?
 
@@ -112,6 +136,7 @@ final class InteractiveImageNSView: NSView {
         super.setFrameSize(newSize)
         panOffset = clampPan(panOffset)
         needsDisplay = true
+        notifyViewportChanged()
     }
 
     func setImage(_ newImage: CGImage?, identifier: String?, pixelSize newPixelSize: CGSize?) {
@@ -127,6 +152,7 @@ final class InteractiveImageNSView: NSView {
                 onZoomChanged?(1)
             }
             needsDisplay = true
+            notifyViewportChanged()
         }
     }
 
@@ -142,6 +168,7 @@ final class InteractiveImageNSView: NSView {
             }
         }
         needsDisplay = true
+        notifyViewportChanged()
     }
 
     func setPanOffset(_ value: CGPoint) {
@@ -149,6 +176,7 @@ final class InteractiveImageNSView: NSView {
         guard abs(clamped.x - panOffset.x) > 0.001 || abs(clamped.y - panOffset.y) > 0.001 else { return }
         panOffset = clamped
         needsDisplay = true
+        notifyViewportChanged()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -175,6 +203,20 @@ final class InteractiveImageNSView: NSView {
         context.saveGState()
         context.interpolationQuality = .high
         context.draw(image, in: rect)
+
+        if let roiImage,
+           roiSourceRect.width > 0,
+           roiSourceRect.height > 0 {
+            let roiViewRect = CGRect(
+                x: rect.minX + roiSourceRect.minX * rect.width,
+                y: rect.minY + (1 - roiSourceRect.maxY) * rect.height,
+                width: roiSourceRect.width * rect.width,
+                height: roiSourceRect.height * rect.height
+            )
+            context.clip(to: rect)
+            context.interpolationQuality = .high
+            context.draw(roiImage, in: roiViewRect)
+        }
         context.restoreGState()
     }
 
@@ -237,6 +279,7 @@ final class InteractiveImageNSView: NSView {
         panOffset = clampPan(panOffset)
         needsDisplay = true
         notifyPanChanged()
+        notifyViewportChanged()
     }
 
     private func baseFitScale(for sourceSize: CGSize) -> CGFloat {
@@ -272,6 +315,7 @@ final class InteractiveImageNSView: NSView {
         onZoomChanged?(zoomScale)
         notifyPanChanged()
         needsDisplay = true
+        notifyViewportChanged()
     }
 
     /// 把平移限制在图片范围内，避免放大后把图片拖出视野。
@@ -289,5 +333,40 @@ final class InteractiveImageNSView: NSView {
 
     private func notifyPanChanged() {
         onPanChanged?(panOffset)
+    }
+
+    private func notifyViewportChanged() {
+        guard
+            let image,
+            bounds.width > 0,
+            bounds.height > 0
+        else { return }
+
+        let sourceSize = pixelSize ?? CGSize(width: image.width, height: image.height)
+        guard sourceSize.width > 0, sourceSize.height > 0 else { return }
+        let baseScale = baseFitScale(for: sourceSize)
+        guard baseScale > 0 else { return }
+
+        let scale = baseScale * zoomScale
+        let drawSize = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
+        let imageRect = CGRect(
+            x: bounds.midX - drawSize.width / 2 + panOffset.x,
+            y: bounds.midY - drawSize.height / 2 + panOffset.y,
+            width: drawSize.width,
+            height: drawSize.height
+        )
+        let visible = imageRect.intersection(bounds)
+        guard !visible.isEmpty else {
+            onViewportChanged?(ImageViewport(visibleRect: .zero, scale: scale))
+            return
+        }
+
+        let normalized = CGRect(
+            x: (visible.minX - imageRect.minX) / imageRect.width,
+            y: (imageRect.maxY - visible.maxY) / imageRect.height,
+            width: visible.width / imageRect.width,
+            height: visible.height / imageRect.height
+        ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        onViewportChanged?(ImageViewport(visibleRect: normalized, scale: scale))
     }
 }
