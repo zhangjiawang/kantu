@@ -35,12 +35,17 @@ NOTARY_PROFILE="notary-profile" \
 
 ## 上传 GitHub Release
 
+仓库：https://github.com/zhangjiawang/kantu
+
+当前 Release：https://github.com/zhangjiawang/kantu/releases/tag/v1.1.0
+
 1. 打 tag：`git tag v1.1.0 && git push origin main --tags`
 2. 新建 GitHub Release，上传：
-   - `dist/看图-1.1.0.dmg`
-   - `dist/看图-1.1.0.zip`
-   - `dist/SHA256SUMS`
-3. 官网下载按钮直接链接到 GitHub Release 的 DMG/ZIP 固定链接。
+   - `dist/看图-1.1.0.dmg`（GitHub 资产名：`kantu-1.1.0.dmg`）
+   - `dist/看图-1.1.0.zip`（GitHub 资产名：`kantu-1.1.0.zip`）
+   - `SHA256SUMS`（内容使用 GitHub 资产名）
+3. GitHub 会剥离资产名中的中文，因此 Release 下载名使用 `kantu-*`，本地文件仍保留中文名。
+4. 官网下载按钮直接链接到 GitHub Release 的 DMG/ZIP 固定链接。
 
 ## 标识
 

@@ -1,5 +1,8 @@
 # 看图（TuYue）原生 macOS 项目
 
+**GitHub：** https://github.com/zhangjiawang/kantu  
+**Releases：** https://github.com/zhangjiawang/kantu/releases
+
 **当前版本：** 1.1.0
 **技术栈：** Swift、SwiftUI、AppKit、ImageIO  
 **最低系统：** macOS 15.0  
@@ -53,7 +56,11 @@
 ./release.sh
 ```
 
-产物在 `dist/`：`看图-1.1.0.dmg`、`看图-1.1.0.zip`、`SHA256SUMS`。正式发布需要 Developer ID 签名和公证，详见 [RELEASE.md](RELEASE.md)。
+本地生成 `dist/看图-1.1.0.dmg`、`dist/看图-1.1.0.zip`、`dist/SHA256SUMS`。
+
+GitHub Release：https://github.com/zhangjiawang/kantu/releases/tag/v1.1.0（GitHub 会剥离资产名中的中文，下载文件名为 `kantu-1.1.0.dmg` / `kantu-1.1.0.zip`）。
+
+正式发布需要 Developer ID 签名和公证，详见 [RELEASE.md](RELEASE.md)。
 
 ## 在 Mac 上运行
 
