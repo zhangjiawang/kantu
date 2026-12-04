@@ -1,0 +1,210 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            switch model.mode {
+            case .browse:
+                if model.isCropping {
+                    // 裁剪层需要独占鼠标事件；移除底层图片 NSView，避免它拦截拖动。
+                    Color.black
+                } else {
+                    browseCanvas
+                }
+            case .grid:
+                GridView(model: model)
+            case .compare:
+                CompareView(model: model)
+            }
+
+            if (model.mode != .browse || model.showToolbar), !model.isCropping {
+                FloatingToolbar(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 16)
+                    .zIndex(20)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if model.mode == .browse, model.showFilmstrip, !model.isCropping {
+                FilmstripView(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 17)
+                    .zIndex(21)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            if model.mode == .browse, model.showInspector, !model.isCropping {
+                InspectorView(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.trailing, 17)
+                    .padding(.top, 80)
+                    .padding(.bottom, 18)
+                    .zIndex(22)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+            }
+
+            if model.mode == .browse, (model.isLoading || model.isScanning), !model.isCropping {
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(.white.opacity(0.75))
+                    .zIndex(30)
+            }
+
+            if model.mode == .grid, model.isScanning {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.small)
+                    Text("正在读取文件夹…")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.black.opacity(0.3), in: Capsule())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.top, 108)
+                .padding(.trailing, 30)
+                .zIndex(25)
+            }
+
+            if model.mode == .browse, model.currentImage == nil, !model.isLoading, !model.isScanning, !model.isCropping {
+                emptyState
+                    .zIndex(5)
+            }
+
+            if let toast = model.toast {
+                HStack(spacing: 10) {
+                    Text(toast.text)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+
+                    if toast.canUndo {
+                        Button("撤销") {
+                            model.undoLastFileOperation()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+
+                    Button {
+                        model.dismissToast()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay {
+                    Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 104)
+                .zIndex(40)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            if model.isCropping, let cropImage = model.cropSourceImage {
+                CropView(
+                    image: cropImage,
+                    initialCrop: model.cropInitialRect,
+                    onApply: { model.applyCrop($0) },
+                    onCancel: { model.requestCancelCrop() }
+                )
+                .zIndex(50)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                WindowConfigurator(
+                    allowsBackgroundDrag: !model.isCropping,
+                    minimumWidth: max(model.minimumWindowWidth, 760)
+                )
+                // 隐藏一份工具栏用于测量宽度，保证最小窗口 = 工具栏宽度 + 左右各 10pt。
+                FloatingToolbar(model: model)
+                    .fixedSize()
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                model.revealToolbar()
+            case .ended:
+                model.scheduleToolbarHide()
+            }
+        }
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            guard let provider = providers.first else { return false }
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let droppedURL: URL?
+                if let url = item as? URL {
+                    droppedURL = url
+                } else if let url = item as? NSURL {
+                    droppedURL = url as URL
+                } else if let data = item as? Data {
+                    droppedURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let string = item as? String {
+                    droppedURL = URL(string: string)
+                } else {
+                    droppedURL = nil
+                }
+                if let droppedURL {
+                    DispatchQueue.main.async { model.open(url: droppedURL) }
+                }
+            }
+            return true
+        }
+        .animation(.easeInOut(duration: 0.18), value: model.showToolbar)
+        .animation(.easeInOut(duration: 0.18), value: model.showFilmstrip)
+        .animation(.easeInOut(duration: 0.18), value: model.showInspector)
+        .animation(.easeInOut(duration: 0.2), value: model.toast?.id)
+        .animation(.easeInOut(duration: 0.2), value: model.isCropping)
+    }
+
+    private var browseCanvas: some View {
+        ImageCanvasView(
+            image: model.displayImage,
+            imageID: model.currentItem.map { "\($0.id)#\(model.editRevision)" },
+            zoomScale: $model.zoomScale
+        )
+        .background(Color.black)
+        .ignoresSafeArea()
+        .contextMenu {
+            if let item = model.currentItem {
+                ImageContextMenu(model: model, item: item)
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 36, weight: .ultraLight))
+                .foregroundStyle(.white.opacity(0.38))
+            Text(model.loadError ?? "将图片拖入窗口，或按 ⌘O 打开图片")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+            HStack(spacing: 10) {
+                Button("打开图片") { model.openImagePanel() }
+                Button("打开文件夹") { model.openFolderPanel() }
+            }
+            .buttonStyle(.bordered)
+            .tint(.white.opacity(0.75))
+        }
+        .padding(28)
+        .floatingGlass(cornerRadius: 20)
+    }
+}

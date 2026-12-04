@@ -1,0 +1,297 @@
+import AppKit
+import SwiftUI
+
+enum ImageZoomAnchor {
+    case center
+    case pointer
+}
+
+struct ImageCanvasView: NSViewRepresentable {
+    let image: CGImage?
+    let imageID: String?
+    @Binding var zoomScale: CGFloat
+
+    /// 比较模式用：按原图像素定义的“适合窗口”比例，保证两侧倍率一致。
+    var fitScaleOverride: CGFloat?
+    /// 比较模式用：与另一侧共享的平移量。
+    var panOffset: Binding<CGPoint>?
+    /// 原图像素尺寸；预览图可能小于原图，绘制矩形需要按原始尺寸计算。
+    var imagePixelSize: CGSize?
+    /// 比较模式切换图片时保留缩放与平移位置。
+    var resetTransformOnImageChange: Bool = true
+    /// 捏合缩放的锚点：浏览模式围绕中心，比较模式跟随指针。
+    var zoomAnchor: ImageZoomAnchor = .center
+
+    init(
+        image: CGImage?,
+        imageID: String?,
+        zoomScale: Binding<CGFloat>,
+        fitScaleOverride: CGFloat? = nil,
+        panOffset: Binding<CGPoint>? = nil,
+        imagePixelSize: CGSize? = nil,
+        resetTransformOnImageChange: Bool = true,
+        zoomAnchor: ImageZoomAnchor = .center
+    ) {
+        self.image = image
+        self.imageID = imageID
+        self._zoomScale = zoomScale
+        self.fitScaleOverride = fitScaleOverride
+        self.panOffset = panOffset
+        self.imagePixelSize = imagePixelSize
+        self.resetTransformOnImageChange = resetTransformOnImageChange
+        self.zoomAnchor = zoomAnchor
+    }
+
+    func makeNSView(context: Context) -> InteractiveImageNSView {
+        let view = InteractiveImageNSView()
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: InteractiveImageNSView, context: Context) {
+        configure(nsView)
+        nsView.setImage(image, identifier: imageID, pixelSize: imagePixelSize)
+        nsView.finishStaleMagnifyIfNeeded()
+        // 捏合中的视图以内部状态为准，避免外部绑定晚一拍回写导致画面漂移。
+        if !nsView.isMagnifying {
+            nsView.setZoomScale(zoomScale)
+            if let panOffset {
+                nsView.setPanOffset(panOffset.wrappedValue)
+            }
+        }
+    }
+
+    private func configure(_ nsView: InteractiveImageNSView) {
+        nsView.onZoomChanged = { value in
+            DispatchQueue.main.async { zoomScale = value }
+        }
+        nsView.onPanChanged = { value in
+            panOffset?.wrappedValue = value
+        }
+        nsView.fitScaleOverride = fitScaleOverride
+        nsView.resetTransformOnImageChange = resetTransformOnImageChange
+        nsView.zoomAnchor = zoomAnchor
+    }
+}
+
+final class InteractiveImageNSView: NSView {
+    private(set) var image: CGImage?
+    private var imageIdentifier: String?
+    private var pixelSize: CGSize?
+    private(set) var zoomScale: CGFloat = 1
+    private var panOffset = CGPoint.zero
+    private var lastMagnifyTime: TimeInterval = 0
+    private var gestureAnchor: CGPoint?
+    private(set) var isMagnifying = false
+
+    var fitScaleOverride: CGFloat? {
+        didSet {
+            if oldValue != fitScaleOverride {
+                needsDisplay = true
+            }
+        }
+    }
+    var resetTransformOnImageChange = true
+    var zoomAnchor: ImageZoomAnchor = .center
+    var onZoomChanged: ((CGFloat) -> Void)?
+    var onPanChanged: ((CGPoint) -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        panOffset = clampPan(panOffset)
+        needsDisplay = true
+    }
+
+    func setImage(_ newImage: CGImage?, identifier: String?, pixelSize newPixelSize: CGSize?) {
+        let changed = imageIdentifier != identifier
+        let sizeChanged = pixelSize != newPixelSize
+        if changed || image !== newImage || sizeChanged {
+            image = newImage
+            imageIdentifier = identifier
+            pixelSize = newPixelSize
+            if changed && resetTransformOnImageChange {
+                zoomScale = 1
+                panOffset = .zero
+                onZoomChanged?(1)
+            }
+            needsDisplay = true
+        }
+    }
+
+    func setZoomScale(_ value: CGFloat) {
+        let clamped = ZoomSettings.clamp(value)
+        guard abs(clamped - zoomScale) > 0.001 else { return }
+        zoomScale = clamped
+        if abs(zoomScale - 1) < 0.001 {
+            zoomScale = 1
+            if panOffset != .zero {
+                panOffset = .zero
+                notifyPanChanged()
+            }
+        }
+        needsDisplay = true
+    }
+
+    func setPanOffset(_ value: CGPoint) {
+        let clamped = clampPan(value)
+        guard abs(clamped.x - panOffset.x) > 0.001 || abs(clamped.y - panOffset.y) > 0.001 else { return }
+        panOffset = clamped
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        NSColor.black.setFill()
+        dirtyRect.fill()
+        guard let image else { return }
+
+        let sourceSize = pixelSize ?? CGSize(width: image.width, height: image.height)
+        guard sourceSize.width > 0, sourceSize.height > 0 else { return }
+        let baseScale = baseFitScale(for: sourceSize)
+        guard baseScale > 0 else { return }
+
+        let scale = baseScale * zoomScale
+        let drawSize = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
+        let rect = CGRect(
+            x: bounds.midX - drawSize.width / 2 + panOffset.x,
+            y: bounds.midY - drawSize.height / 2 + panOffset.y,
+            width: drawSize.width,
+            height: drawSize.height
+        )
+
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        context.interpolationQuality = .high
+        context.draw(image, in: rect)
+        context.restoreGState()
+    }
+
+    override func magnify(with event: NSEvent) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let phase = event.phase
+
+        // 只在手势开始时记录一次锚点。若每个事件都重新读取指针位置，
+        // 指针轻微抖动会被当成平移，出现“边缩放边移动”的漂移。
+        if phase == .began || gestureAnchor == nil || now - lastMagnifyTime > 0.25 {
+            switch zoomAnchor {
+            case .center:
+                gestureAnchor = CGPoint(x: bounds.midX, y: bounds.midY)
+            case .pointer:
+                gestureAnchor = convert(event.locationInWindow, from: nil)
+            }
+            isMagnifying = true
+        }
+        lastMagnifyTime = now
+
+        let anchor = gestureAnchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let factor = max(0.05, 1 + event.magnification)
+        applyZoom(zoomScale * factor, anchoredAt: anchor)
+
+        if phase == .ended || phase == .cancelled {
+            endMagnifyGesture()
+        }
+    }
+
+    private func endMagnifyGesture() {
+        gestureAnchor = nil
+        isMagnifying = false
+    }
+
+    /// 某些设备不发送 `.ended`，超过 0.3 秒没有 magnify 事件就视为手势结束。
+    func finishStaleMagnifyIfNeeded() {
+        guard isMagnifying else { return }
+        if ProcessInfo.processInfo.systemUptime - lastMagnifyTime > 0.30 {
+            endMagnifyGesture()
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        // 双指滑动直接平移放大后的图片，方向始终跟随手指。
+        // 单指/三指拖动不再用于平移图片；三指系统拖移由窗口自身处理。
+        guard event.hasPreciseScrollingDeltas, zoomScale > 1.001 else {
+            super.scrollWheel(with: event)
+            return
+        }
+        // 整个捏合手势期间都忽略滚动事件，避免触控板同时送出滚动量造成平移。
+        let now = ProcessInfo.processInfo.systemUptime
+        if isMagnifying, now - lastMagnifyTime > 0.30 {
+            endMagnifyGesture()
+        }
+        guard !isMagnifying else { return }
+        // 系统会按“自然滚动”偏好反转 delta；这里归一化，保证图片始终跟随手势。
+        let direction: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        panOffset.x += event.scrollingDeltaX * direction
+        panOffset.y -= event.scrollingDeltaY * direction
+        panOffset = clampPan(panOffset)
+        needsDisplay = true
+        notifyPanChanged()
+    }
+
+    private func baseFitScale(for sourceSize: CGSize) -> CGFloat {
+        if let fitScaleOverride, fitScaleOverride > 0 {
+            return fitScaleOverride
+        }
+        guard bounds.width > 0, bounds.height > 0 else { return 0 }
+        return min(bounds.width / sourceSize.width, bounds.height / sourceSize.height)
+    }
+
+    private func applyZoom(_ value: CGFloat, anchoredAt anchor: CGPoint) {
+        let newZoom = ZoomSettings.clamp(value)
+        guard abs(newZoom - zoomScale) > 0.0005 else { return }
+
+        let oldZoom = max(zoomScale, 0.001)
+        let centerRelative = CGPoint(x: anchor.x - bounds.midX, y: anchor.y - bounds.midY)
+        let imagePoint = CGPoint(
+            x: (centerRelative.x - panOffset.x) / oldZoom,
+            y: (centerRelative.y - panOffset.y) / oldZoom
+        )
+        var newPan = CGPoint(
+            x: centerRelative.x - imagePoint.x * newZoom,
+            y: centerRelative.y - imagePoint.y * newZoom
+        )
+        newPan = clampPan(newPan, zoom: newZoom)
+
+        zoomScale = newZoom
+        if abs(newZoom - 1) < 0.001 {
+            zoomScale = 1
+            newPan = .zero
+        }
+        panOffset = newPan
+        onZoomChanged?(zoomScale)
+        notifyPanChanged()
+        needsDisplay = true
+    }
+
+    /// 把平移限制在图片范围内，避免放大后把图片拖出视野。
+    private func clampPan(_ value: CGPoint, zoom: CGFloat? = nil) -> CGPoint {
+        guard let image else { return .zero }
+        let sourceSize = pixelSize ?? CGSize(width: image.width, height: image.height)
+        let base = baseFitScale(for: sourceSize)
+        let effectiveZoom = zoom ?? zoomScale
+        guard base > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
+
+        let scale = base * effectiveZoom
+        let limitX = max(0, (sourceSize.width * scale - bounds.width) / 2)
+        let limitY = max(0, (sourceSize.height * scale - bounds.height) / 2)
+        return CGPoint(
+            x: min(max(value.x, -limitX), limitX),
+            y: min(max(value.y, -limitY), limitY)
+        )
+    }
+
+    private func notifyPanChanged() {
+        onPanChanged?(panOffset)
+    }
+}

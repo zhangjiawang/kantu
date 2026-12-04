@@ -1,0 +1,990 @@
+import AppKit
+import Combine
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import CoreGraphics
+
+struct AppToast: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let canUndo: Bool
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    @Published private(set) var images: [ImageItem] = []
+    @Published var currentIndex: Int = 0
+    @Published var mode: ViewerMode = .browse
+    @Published var currentImage: CGImage?
+    @Published private(set) var editedImage: CGImage?
+    @Published private(set) var editState = ImageEditState()
+    @Published private(set) var editRevision = 0
+    @Published private(set) var isCropping = false
+    @Published private(set) var cropSourceImage: CGImage?
+    @Published private(set) var cropInitialRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    @Published var isLoading = false
+    @Published var isScanning = false
+    @Published var loadError: String?
+    @Published var toast: AppToast?
+    @Published private(set) var canUndoFileOperation = false
+    @Published var zoomScale: CGFloat = 1 {
+        didSet {
+            guard zoomScale > 1.05 else { return }
+            loadFullResolutionIfNeeded()
+        }
+    }
+    @Published var showToolbar = false
+    @Published var showFilmstrip = false
+    @Published var showInspector = false
+    @Published var isToolbarHovered = false
+    @Published var searchText = ""
+    @Published var sortOrder: ImageSortOrder = .name
+    @Published var compareLeftIndex = 0
+    @Published var compareRightIndex = 1
+    @Published var compareActiveSide: CompareSide = .left
+    @Published var syncCompareZoom = true
+    @Published var compareZoomScale: CGFloat = 1
+    @Published var compareLeftZoomScale: CGFloat = 1
+    @Published var compareRightZoomScale: CGFloat = 1
+    @Published var comparePanOffset = CGPoint.zero
+    @Published var compareLeftPanOffset = CGPoint.zero
+    @Published var compareRightPanOffset = CGPoint.zero
+
+    @Published private(set) var compareLeftBaseScale: CGFloat = 1
+    @Published private(set) var compareRightBaseScale: CGFloat = 1
+
+    private var currentLoadToken = UUID()
+    private var toolbarHideTask: Task<Void, Never>?
+    private var scanTask: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
+    private var fullResolutionTask: Task<Void, Never>?
+    private var preloadTasks: [Task<Void, Never>] = []
+    private var fullResolutionTarget: String?
+    private var fullResolutionLoadedFor: String?
+    private var lastFullResolutionURL: URL?
+    private var editRenderTask: Task<Void, Never>?
+    private var editRenderToken = UUID()
+    private var activeSecurityScope: URL?
+    private var currentFolderURL: URL?
+    private var toastTask: Task<Void, Never>?
+    private var trashOperations: [TrashOperation] = []
+    @Published private(set) var minimumWindowWidth: CGFloat = 0
+    var isPresentingConfirmation = false
+    private var defaultsObserver: NSObjectProtocol?
+
+    private struct TrashOperation {
+        let item: ImageItem
+        let trashURL: URL?
+        let originalIndex: Int
+        let wasCurrent: Bool
+        let compareSide: CompareSide?
+    }
+
+    private init() {
+        ZoomSettings.registerDefaults()
+        WindowBehaviorSettings.registerDefaults()
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.enforceZoomLimits()
+            }
+        }
+    }
+
+    deinit {
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
+        }
+    }
+
+    var currentItem: ImageItem? {
+        guard images.indices.contains(currentIndex) else { return nil }
+        return images[currentIndex]
+    }
+
+    /// 画布显示的图片；有未保存编辑时使用渲染后的版本。
+    var displayImage: CGImage? {
+        editState.isIdentity ? currentImage : (editedImage ?? currentImage)
+    }
+
+    /// 当前操作目标：浏览/网格用选中图片，比较模式用 A/B 中当前选中的一侧。
+    var targetItem: ImageItem? {
+        if mode == .compare {
+            let index = compareActiveSide == .left ? compareLeftIndex : compareRightIndex
+            return images.indices.contains(index) ? images[index] : nil
+        }
+        return currentItem
+    }
+
+    var currentMetadata: ImageMetadata {
+        guard let item = currentItem else { return .empty }
+        return ImageDecoder.metadata(at: item.url)
+    }
+
+    /// 工具栏宽度 + 左右各 10pt 的窗口最小宽度。
+    func reportToolbarWidth(_ width: CGFloat) {
+        let needed = ceil(width) + 20
+        if needed > minimumWindowWidth {
+            minimumWindowWidth = needed
+        }
+    }
+
+    var currentFolderName: String {
+        currentItem?.url.deletingLastPathComponent().lastPathComponent ?? "未打开图片"
+    }
+
+    var zoomText: String {
+        zoomScale <= 1.01 ? "适合窗口" : "\(Int((zoomScale * 100).rounded()))%"
+    }
+
+    var filteredImages: [ImageItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = images.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        switch sortOrder {
+        case .name:
+            result.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .fileSize:
+            result.sort { $0.fileSize > $1.fileSize }
+        case .modified:
+            result.sort { ($0.modifiedDate ?? .distantPast) > ($1.modifiedDate ?? .distantPast) }
+        }
+        return result
+    }
+
+    func openImagePanel() {
+        let panel = NSOpenPanel()
+        panel.title = "打开图片"
+        panel.prompt = "打开"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK, let url = panel.url {
+            open(url: url)
+        }
+    }
+
+    func openFolderPanel() {
+        let panel = NSOpenPanel()
+        panel.title = "打开图片文件夹"
+        panel.prompt = "打开文件夹"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            open(url: url)
+        }
+    }
+
+    func open(url: URL) {
+        guard confirmDiscardEdits(action: "打开其他图片") else { return }
+        scanTask?.cancel()
+        previewTask?.cancel()
+        fullResolutionTask?.cancel()
+        preloadTasks.forEach { $0.cancel() }
+        preloadTasks.removeAll()
+
+        loadError = nil
+        currentLoadToken = UUID()
+        let token = currentLoadToken
+        currentImage = nil
+        isLoading = false
+        isScanning = true
+        fullResolutionTarget = nil
+
+        let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        let folder = isDirectory ? url : url.deletingLastPathComponent()
+        currentFolderURL = folder.standardizedFileURL
+
+        activeSecurityScope?.stopAccessingSecurityScopedResource()
+        activeSecurityScope = nil
+        if url.startAccessingSecurityScopedResource() {
+            activeSecurityScope = url
+        }
+
+        scanTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                var found = try await ImageLibrary.images(in: folder)
+                guard !Task.isCancelled, self.currentLoadToken == token else { return }
+
+                if !isDirectory, !found.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) {
+                    found.append(ImageItem(url: url))
+                }
+                found.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                self.images = found
+                self.isScanning = false
+
+                guard !found.isEmpty else {
+                    self.currentIndex = 0
+                    self.currentImage = nil
+                    self.loadError = "这个文件夹中没有找到支持的图片。"
+                    return
+                }
+
+                self.currentIndex = isDirectory
+                    ? 0
+                    : (found.firstIndex(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) ?? 0)
+                self.resetEditStateForNewImage()
+                self.compareLeftIndex = self.currentIndex
+                self.compareRightIndex = min(self.currentIndex + 1, found.count - 1)
+                self.mode = .browse
+                self.showFilmstrip = false
+                self.showInspector = false
+                self.zoomScale = 1
+                self.loadCurrentImage()
+                self.revealToolbar()
+            } catch is CancellationError {
+                // 被更新的打开请求取代，保持新请求的状态。
+            } catch {
+                guard self.currentLoadToken == token else { return }
+                self.isScanning = false
+                self.loadError = "无法读取文件夹：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func selectImage(at index: Int) {
+        guard images.indices.contains(index) else { return }
+        if index != currentIndex, !confirmDiscardEdits(action: "切换图片") { return }
+        resetEditStateForNewImage()
+        currentIndex = index
+        zoomScale = 1
+        loadCurrentImage()
+    }
+
+    func selectImage(_ item: ImageItem) {
+        guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
+        selectImage(at: index)
+    }
+
+    func nextImage() {
+        if mode == .compare {
+            stepCompare(1)
+            return
+        }
+        guard !images.isEmpty else { return }
+        selectImage(at: (currentIndex + 1) % images.count)
+    }
+
+    func previousImage() {
+        if mode == .compare {
+            stepCompare(-1)
+            return
+        }
+        guard !images.isEmpty else { return }
+        selectImage(at: (currentIndex - 1 + images.count) % images.count)
+    }
+
+    func setMode(_ newMode: ViewerMode) {
+        if newMode == .compare, mode != .compare {
+            // 进入比较模式时，左侧跟随当前正在浏览的图片。
+            compareLeftIndex = currentIndex
+            if images.count > 1,
+               !images.indices.contains(compareRightIndex) || compareRightIndex == compareLeftIndex {
+                compareRightIndex = adjacentIndex(
+                    from: compareLeftIndex,
+                    direction: 1,
+                    excluding: compareLeftIndex
+                )
+            }
+            compareActiveSide = .left
+            compareZoomScale = 1
+            compareLeftZoomScale = 1
+            compareRightZoomScale = 1
+            resetComparePan()
+        }
+
+        mode = newMode
+        if newMode != .browse {
+            showFilmstrip = false
+            showInspector = false
+            showToolbar = true
+        } else {
+            showToolbar = false
+        }
+    }
+
+    func zoomIn() {
+        if mode == .compare {
+            setCompareZoomScale(currentCompareZoom * 1.25)
+        } else {
+            setZoom(zoomScale * 1.25)
+        }
+    }
+
+    func zoomOut() {
+        if mode == .compare {
+            setCompareZoomScale(currentCompareZoom / 1.25)
+        } else {
+            setZoom(zoomScale / 1.25)
+        }
+    }
+
+    func fitToWindow() {
+        if mode == .compare {
+            setCompareZoomScale(1)
+            resetComparePan()
+        } else {
+            setZoom(1)
+        }
+    }
+
+    private var currentCompareZoom: CGFloat {
+        if syncCompareZoom {
+            return compareZoomScale
+        }
+        return compareActiveSide == .left ? compareLeftZoomScale : compareRightZoomScale
+    }
+
+    private func setCompareZoomScale(_ value: CGFloat) {
+        let clamped = ZoomSettings.clamp(value)
+        if syncCompareZoom {
+            compareZoomScale = clamped
+        } else if compareActiveSide == .left {
+            compareLeftZoomScale = clamped
+        } else {
+            compareRightZoomScale = clamped
+        }
+    }
+
+    func setZoom(_ value: CGFloat) {
+        zoomScale = ZoomSettings.clamp(value)
+    }
+
+    /// 设置里的最大缩放变小后，立即把当前缩放收回到上限内。
+    private func enforceZoomLimits() {
+        zoomScale = ZoomSettings.clamp(zoomScale)
+        compareZoomScale = ZoomSettings.clamp(compareZoomScale)
+        compareLeftZoomScale = ZoomSettings.clamp(compareLeftZoomScale)
+        compareRightZoomScale = ZoomSettings.clamp(compareRightZoomScale)
+    }
+
+    // MARK: - 文件操作
+
+    func copyPath(for item: ImageItem?) {
+        guard let item else { return }
+        FileActions.copyPath(item.url)
+        showToast("已复制路径")
+    }
+
+    func copyImage(for item: ImageItem?) {
+        guard let item else { return }
+        Task { [weak self] in
+            guard let image = await ImageDecoder.fullImageAsync(at: item.url) else {
+                self?.showToast("复制图片失败：无法解码")
+                return
+            }
+            FileActions.copyImage(image)
+            self?.showToast("已复制图片")
+        }
+    }
+
+    func reveal(for item: ImageItem?) {
+        guard let item else { return }
+        FileActions.reveal(item.url)
+        showToast("已在 Finder 中显示")
+    }
+
+    func moveToTrash(for item: ImageItem?) {
+        guard let item else { return }
+        if hasUnsavedWork, currentItem?.id == item.id, !confirmDiscardEdits(action: "移到废纸篓") {
+            return
+        }
+
+        let originalIndex = images.firstIndex(where: { $0.id == item.id }) ?? currentIndex
+        let wasCurrent = currentItem?.id == item.id
+        let compareSide: CompareSide?
+        if images.indices.contains(compareLeftIndex), images[compareLeftIndex].id == item.id {
+            compareSide = .left
+        } else if images.indices.contains(compareRightIndex), images[compareRightIndex].id == item.id {
+            compareSide = .right
+        } else {
+            compareSide = nil
+        }
+
+        do {
+            let trashURL = try FileActions.moveToTrash(item.url)
+            if let trashURL {
+                trashOperations.append(
+                    TrashOperation(
+                        item: item,
+                        trashURL: trashURL,
+                        originalIndex: originalIndex,
+                        wasCurrent: wasCurrent,
+                        compareSide: compareSide
+                    )
+                )
+                canUndoFileOperation = true
+            }
+            removeFromLibrary(item, wasCurrent: wasCurrent)
+            showToast(trashURL == nil ? "已移到废纸篓（无法撤销）" : "已移到废纸篓", canUndo: trashURL != nil)
+        } catch {
+            showToast("移到废纸篓失败：\(error.localizedDescription)")
+        }
+    }
+
+    func undoLastFileOperation() {
+        guard let operation = trashOperations.popLast() else { return }
+        canUndoFileOperation = !trashOperations.isEmpty
+
+        guard let trashURL = operation.trashURL else {
+            showToast("无法撤销：没有可用的废纸篓位置")
+            return
+        }
+
+        do {
+            try FileActions.restore(from: trashURL, to: operation.item.url)
+        } catch {
+            trashOperations.append(operation)
+            canUndoFileOperation = true
+            showToast("撤销失败：\(error.localizedDescription)")
+            return
+        }
+
+        let folder = operation.item.url.deletingLastPathComponent().standardizedFileURL
+        if currentFolderURL == folder {
+            images.append(operation.item)
+            images.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+
+            if let index = images.firstIndex(where: { $0.id == operation.item.id }) {
+                if operation.wasCurrent {
+                    resetEditStateForNewImage()
+                    currentIndex = index
+                    loadCurrentImage()
+                }
+                if let side = operation.compareSide {
+                    if side == .left { compareLeftIndex = index }
+                    else { compareRightIndex = index }
+                }
+            }
+        }
+
+        showToast("已撤销：文件已移回原位置")
+    }
+
+    private func removeFromLibrary(_ item: ImageItem, wasCurrent: Bool) {
+        guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
+        images.remove(at: index)
+
+        guard !images.isEmpty else {
+            currentIndex = 0
+            compareLeftIndex = 0
+            compareRightIndex = 0
+            currentImage = nil
+            isLoading = false
+            return
+        }
+
+        if index < currentIndex {
+            currentIndex -= 1
+        }
+        currentIndex = min(currentIndex, images.count - 1)
+        compareLeftIndex = min(compareLeftIndex, images.count - 1)
+        compareRightIndex = min(compareRightIndex, images.count - 1)
+        if images.count > 1, compareLeftIndex == compareRightIndex {
+            compareRightIndex = (compareLeftIndex + 1) % images.count
+        }
+        if wasCurrent {
+            loadCurrentImage()
+        }
+    }
+
+    func showToast(_ text: String, canUndo: Bool = false) {
+        toastTask?.cancel()
+        toast = AppToast(text: text, canUndo: canUndo)
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        toast = nil
+    }
+
+    func revealToolbar() {
+        guard mode == .browse, !isCropping else { return }
+        showToolbar = true
+        scheduleToolbarHide()
+    }
+
+    func scheduleToolbarHide() {
+        toolbarHideTask?.cancel()
+        guard mode == .browse, !isToolbarHovered else { return }
+        toolbarHideTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard let self, !Task.isCancelled, !self.isToolbarHovered else { return }
+            self.showToolbar = false
+        }
+    }
+
+    func setToolbarHover(_ hovering: Bool) {
+        isToolbarHovered = hovering
+        if hovering {
+            toolbarHideTask?.cancel()
+            showToolbar = true
+        } else {
+            scheduleToolbarHide()
+        }
+    }
+
+    func toggleFullscreen() {
+        NSApp.keyWindow?.toggleFullScreen(nil)
+    }
+
+    func toggleFilmstrip() {
+        showFilmstrip.toggle()
+        if showFilmstrip { showInspector = false }
+    }
+
+    func toggleInspector() {
+        showInspector.toggle()
+        if showInspector { showFilmstrip = false }
+    }
+
+    func setCompareLeft(_ index: Int) {
+        guard images.indices.contains(index) else { return }
+        compareLeftIndex = index
+        compareActiveSide = .left
+    }
+
+    func setCompareRight(_ index: Int) {
+        guard images.indices.contains(index) else { return }
+        compareRightIndex = index
+        compareActiveSide = .right
+    }
+
+    func setCompareActiveSide(_ side: CompareSide) {
+        compareActiveSide = side
+    }
+
+    /// 方向键在比较模式下切换当前选中侧的图片，跳过另一侧正在显示的图。
+    private func stepCompare(_ direction: Int) {
+        guard images.count > 1 else { return }
+        switch compareActiveSide {
+        case .left:
+            compareLeftIndex = adjacentIndex(
+                from: compareLeftIndex,
+                direction: direction,
+                excluding: compareRightIndex
+            )
+        case .right:
+            compareRightIndex = adjacentIndex(
+                from: compareRightIndex,
+                direction: direction,
+                excluding: compareLeftIndex
+            )
+        }
+    }
+
+    private func adjacentIndex(from index: Int, direction: Int, excluding other: Int) -> Int {
+        guard images.count > 1 else { return index }
+        var candidate = index
+        for _ in 0..<images.count {
+            candidate = (candidate + direction + images.count) % images.count
+            if candidate != other {
+                return candidate
+            }
+        }
+        return index
+    }
+
+    func setCompareSync(_ enabled: Bool) {
+        if enabled {
+            compareZoomScale = currentCompareZoom
+            comparePanOffset = .zero
+        } else {
+            compareLeftZoomScale = compareZoomScale
+            compareRightZoomScale = compareZoomScale
+            compareLeftPanOffset = comparePanOffset
+            compareRightPanOffset = comparePanOffset
+        }
+        syncCompareZoom = enabled
+    }
+
+    /// 两图当前实际显示比例（每个图片像素对应的屏幕点数）。
+    var compareBaseScale: CGFloat {
+        if syncCompareZoom {
+            return min(compareLeftBaseScale, compareRightBaseScale)
+        }
+        return compareActiveSide == .left ? compareLeftBaseScale : compareRightBaseScale
+    }
+
+    func setCompareBaseScale(_ value: CGFloat, side: CompareSide) {
+        let clamped = max(value, 0.0001)
+        switch side {
+        case .left: compareLeftBaseScale = clamped
+        case .right: compareRightBaseScale = clamped
+        }
+    }
+
+    /// 1:1：一个图片像素对应一个屏幕点；再按一次回到适合窗口。
+    func compareActualSize() {
+        let atActualSize = abs(currentCompareZoom * compareBaseScale - 1) < 0.02
+        setCompareZoomScale(atActualSize ? 1 : 1 / compareBaseScale)
+        resetComparePan()
+    }
+
+    func swapCompareSides() {
+        guard images.count > 1 else { return }
+        let leftIndex = compareLeftIndex
+        compareLeftIndex = compareRightIndex
+        compareRightIndex = leftIndex
+
+        let leftZoom = compareLeftZoomScale
+        compareLeftZoomScale = compareRightZoomScale
+        compareRightZoomScale = leftZoom
+
+        let leftPan = compareLeftPanOffset
+        compareLeftPanOffset = compareRightPanOffset
+        compareRightPanOffset = leftPan
+
+        compareActiveSide = compareActiveSide == .left ? .right : .left
+    }
+
+    private func resetComparePan() {
+        comparePanOffset = .zero
+        compareLeftPanOffset = .zero
+        compareRightPanOffset = .zero
+    }
+
+    // MARK: - 编辑与导出
+
+    var hasEdits: Bool { !editState.isIdentity }
+
+    /// 已应用的编辑或尚未应用的裁剪都算未保存内容。
+    var hasUnsavedWork: Bool { hasEdits || isCropping }
+
+    func rotateClockwise() {
+        applyEditTransform {
+            $0.rotationQuarterTurns = ($0.rotationQuarterTurns + 1) % 4
+            $0.cropRect = nil
+        }
+    }
+
+    func rotateCounterClockwise() {
+        applyEditTransform {
+            $0.rotationQuarterTurns = ($0.rotationQuarterTurns + 3) % 4
+            $0.cropRect = nil
+        }
+    }
+
+    func flipHorizontally() {
+        applyEditTransform {
+            $0.flipHorizontal.toggle()
+            $0.cropRect = nil
+        }
+    }
+
+    func flipVertically() {
+        applyEditTransform {
+            $0.flipVertical.toggle()
+            $0.cropRect = nil
+        }
+    }
+
+    func confirmCloseWindow() -> Bool {
+        confirmDiscardEdits(action: "关闭窗口")
+    }
+
+    func discardEditsForClose() {
+        resetEditStateForNewImage()
+    }
+
+    func resetEdits() {
+        guard hasEdits else { return }
+        editRenderTask?.cancel()
+        editRenderToken = UUID()
+        editedImage = nil
+        editState = ImageEditState()
+        editRevision += 1
+        showToast("已重置编辑")
+    }
+
+    private func applyEditTransform(_ mutate: (inout ImageEditState) -> Void) {
+        guard mode == .browse, currentItem != nil else { return }
+        var state = editState
+        mutate(&state)
+        editState = state
+        editRevision += 1
+        editedImage = nil
+        rebuildEditedImage()
+    }
+
+    private func rebuildEditedImage() {
+        editRenderTask?.cancel()
+        guard !editState.isIdentity, let base = currentImage else {
+            editedImage = nil
+            return
+        }
+        let state = editState
+        let token = UUID()
+        editRenderToken = token
+        editRenderTask = Task { [weak self] in
+            let rendered = await Task.detached(priority: .userInitiated) {
+                ImageEditor.render(base, state: state)
+            }.value
+            guard let self, !Task.isCancelled, self.editRenderToken == token else { return }
+            self.editedImage = rendered
+        }
+    }
+
+    func beginCrop() {
+        guard mode == .browse, currentItem != nil, let base = currentImage else { return }
+        cropSourceImage = ImageEditor.transformed(
+            base,
+            rotationQuarterTurns: editState.rotationQuarterTurns,
+            flipHorizontal: editState.flipHorizontal,
+            flipVertical: editState.flipVertical
+        ) ?? base
+        cropInitialRect = editState.cropRect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        isCropping = true
+        showToolbar = false
+    }
+
+    func applyCrop(_ rect: CGRect) {
+        guard isCropping else { return }
+        isCropping = false
+        cropSourceImage = nil
+
+        let clamped = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let isFull = clamped.minX <= 0.001
+            && clamped.minY <= 0.001
+            && clamped.width >= 0.999
+            && clamped.height >= 0.999
+
+        var state = editState
+        state.cropRect = isFull ? nil : clamped
+        editState = state
+        editRevision += 1
+        editedImage = nil
+        rebuildEditedImage()
+    }
+
+    func cancelCrop() {
+        isCropping = false
+        cropSourceImage = nil
+    }
+
+    /// 取消裁剪前确认，避免误丢调整。
+    func requestCancelCrop() {
+        guard isCropping else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "放弃当前裁剪？"
+        alert.informativeText = "裁剪框的调整尚未应用，放弃后会回到裁剪前的状态。"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "继续裁剪")
+        alert.addButton(withTitle: "放弃裁剪")
+        alert.buttons[0].keyEquivalent = "\u{1b}"
+        isPresentingConfirmation = true
+        defer { isPresentingConfirmation = false }
+        if alert.runModal() == .alertSecondButtonReturn {
+            cancelCrop()
+        }
+    }
+
+    func saveEdited(as type: UTType) {
+        guard mode == .browse, let item = currentItem else { return }
+
+        let supported = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
+        guard supported.contains(type.identifier) else {
+            showToast("当前系统不支持导出这种格式")
+            return
+        }
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.canCreateDirectories = true
+        panel.directoryURL = item.url.deletingLastPathComponent()
+        let ext = preferredExtension(for: type)
+        let stem = item.url.deletingPathExtension().lastPathComponent
+        panel.nameFieldStringValue = "\(stem).\(ext)"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.standardizedFileURL != item.url.standardizedFileURL else {
+            showToast("请选择不同的文件名，避免覆盖原图")
+            return
+        }
+
+        let state = editState
+        showToast("正在导出…")
+        Task { [weak self] in
+            guard
+                let base = await ImageDecoder.fullImageAsync(at: item.url),
+                let rendered = ImageEditor.render(base, state: state)
+            else {
+                self?.showToast("导出失败：无法读取原图")
+                return
+            }
+            do {
+                try ImageEditor.write(rendered, to: url, type: type)
+                self?.showToast("已导出：\(url.lastPathComponent)")
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                self?.showToast("导出失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// 有未导出的编辑时，询问用户是否放弃。
+    private func confirmDiscardEdits(action: String) -> Bool {
+        guard hasUnsavedWork else { return true }
+        let alert = NSAlert()
+        if isCropping {
+            alert.messageText = "当前裁剪尚未应用"
+            alert.informativeText = "\(action)会丢失当前裁剪。"
+        } else {
+            alert.messageText = "当前图片有未导出的编辑"
+            alert.informativeText = "旋转、翻转或裁剪的修改尚未导出，\(action)会丢失这些修改。"
+        }
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "放弃编辑并继续")
+        isPresentingConfirmation = true
+        defer { isPresentingConfirmation = false }
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    private func preferredExtension(for type: UTType) -> String {
+        if type == .jpeg { return "jpg" }
+        return type.preferredFilenameExtension ?? "png"
+    }
+
+    private func resetEditStateForNewImage() {
+        editRenderTask?.cancel()
+        editRenderToken = UUID()
+        editedImage = nil
+        editState = ImageEditState()
+        editRevision += 1
+        isCropping = false
+        cropSourceImage = nil
+    }
+
+    // MARK: - 渐进式图片加载
+
+    private func loadCurrentImage() {
+        guard let item = currentItem else {
+            currentImage = nil
+            return
+        }
+
+        previewTask?.cancel()
+        fullResolutionTask?.cancel()
+        preloadTasks.forEach { $0.cancel() }
+        preloadTasks.removeAll()
+
+        // 只保留当前图片的原图缓存，切图后释放上一张的高分辨率位图。
+        if let previous = lastFullResolutionURL,
+           previous.standardizedFileURL != item.url.standardizedFileURL {
+            ImageDecoder.evictFullImage(at: previous)
+            lastFullResolutionURL = nil
+        }
+
+        fullResolutionTarget = nil
+        fullResolutionLoadedFor = nil
+
+        let token = currentLoadToken
+        let url = item.url
+        let itemID = item.id
+        let previewSize = previewPixelSize
+        isLoading = true
+
+        previewTask = Task { [weak self] in
+            let preview = await ImageDecoder.decodeAsync(at: url, maxPixelSize: previewSize)
+            guard
+                let self,
+                !Task.isCancelled,
+                self.currentLoadToken == token,
+                self.currentItem?.id == itemID
+            else { return }
+
+            self.isLoading = false
+            guard let preview else {
+                if self.fullResolutionLoadedFor != itemID {
+                    self.currentImage = nil
+                    self.loadError = "无法解码这张图片，可能是格式暂不支持或文件已损坏。"
+                }
+                return
+            }
+
+            // 如果用户已经放大并先拿到了原图，不要用预览覆盖它。
+            if self.fullResolutionLoadedFor != itemID {
+                self.currentImage = preview
+                self.rebuildEditedImage()
+            }
+            self.loadError = nil
+            self.preloadNeighbors(around: itemID, previewSize: previewSize)
+            if self.zoomScale > 1.05 {
+                self.loadFullResolutionIfNeeded()
+            }
+        }
+    }
+
+    /// 放大到 100% 以上时，在后台解码原图并替换画布内容。
+    private func loadFullResolutionIfNeeded() {
+        guard let item = currentItem, zoomScale > 1.05 else { return }
+        guard fullResolutionTarget != item.id else { return }
+        fullResolutionTarget = item.id
+
+        let token = currentLoadToken
+        let itemID = item.id
+        let url = item.url
+
+        fullResolutionTask?.cancel()
+        fullResolutionTask = Task { [weak self] in
+            let full = await ImageDecoder.fullImageAsync(at: url)
+            guard
+                let self,
+                !Task.isCancelled,
+                self.currentLoadToken == token,
+                self.currentItem?.id == itemID
+            else { return }
+
+            guard let full else {
+                // 解码失败时允许下次缩放重试。
+                self.fullResolutionTarget = nil
+                return
+            }
+            self.fullResolutionLoadedFor = itemID
+            self.lastFullResolutionURL = url
+            self.currentImage = full
+            self.rebuildEditedImage()
+        }
+    }
+
+    /// 预加载前后各两张，切图时直接命中 NSCache。
+    private func preloadNeighbors(around itemID: String, previewSize: Int) {
+        guard images.count > 1, let index = images.firstIndex(where: { $0.id == itemID }) else { return }
+
+        for offset in [-2, -1, 1, 2] {
+            let target = index + offset
+            guard images.indices.contains(target) else { continue }
+            let url = images[target].url
+            preloadTasks.append(
+                Task.detached(priority: .utility) {
+                    guard !Task.isCancelled else { return }
+                    _ = ImageDecoder.preview(at: url, maxPixelSize: previewSize)
+                }
+            )
+        }
+    }
+
+    /// 首次展示的预览尺寸：覆盖当前窗口在屏幕上的像素尺寸，最高 4096。
+    private var previewPixelSize: Int {
+        let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let size = window?.contentLayoutRect.size ?? CGSize(width: 1280, height: 820)
+        let longest = max(size.width, size.height) * scale
+        return min(max(Int(longest.rounded(.up)), 1600), 4096)
+    }
+}

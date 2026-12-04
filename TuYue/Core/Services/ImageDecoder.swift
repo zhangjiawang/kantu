@@ -1,0 +1,182 @@
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import CoreGraphics
+
+struct ImageMetadata {
+    let pixelWidth: Int
+    let pixelHeight: Int
+    let format: String
+    let colorSpace: String
+    let creationDate: String
+    let camera: String
+
+    static let empty = ImageMetadata(
+        pixelWidth: 0,
+        pixelHeight: 0,
+        format: "—",
+        colorSpace: "—",
+        creationDate: "—",
+        camera: "—"
+    )
+}
+
+enum ImageDecoder {
+    private static let imageCache = ImageCache.shared
+    private static let metadataCache = NSCache<NSString, MetadataBox>()
+
+    private final class MetadataBox {
+        let value: ImageMetadata
+
+        init(_ value: ImageMetadata) {
+            self.value = value
+        }
+    }
+
+    // MARK: - 渐进式加载
+
+    /// 首次展示用的预览图。尺寸由调用方按窗口和屏幕缩放决定。
+    static func preview(at url: URL, maxPixelSize: Int) -> CGImage? {
+        decode(at: url, maxPixelSize: maxPixelSize)
+    }
+
+    /// 网格/缩略图条使用的小图。
+    static func thumbnail(at url: URL, maxPixelSize: Int) -> CGImage? {
+        decode(at: url, maxPixelSize: maxPixelSize)
+    }
+
+    /// 用户放大到 100% 以上时按需解码的原始分辨率图片。
+    static func fullImage(at url: URL) -> CGImage? {
+        guard let maxDimension = pixelSize(at: url) else { return nil }
+        return decode(at: url, maxPixelSize: maxDimension)
+    }
+
+    /// 在后台线程解码，支持调用方取消；取消后结果会被丢弃。
+    static func decodeAsync(
+        at url: URL,
+        maxPixelSize: Int,
+        priority: TaskPriority = .userInitiated
+    ) async -> CGImage? {
+        let task = Task.detached(priority: priority) { () -> CGImage? in
+            guard !Task.isCancelled else { return nil }
+            return decode(at: url, maxPixelSize: maxPixelSize)
+        }
+        return await withTaskCancellationHandler(
+            operation: { await task.value },
+            onCancel: { task.cancel() }
+        )
+    }
+
+    /// 在后台线程解码原图，支持调用方取消。
+    static func fullImageAsync(at url: URL, priority: TaskPriority = .userInitiated) async -> CGImage? {
+        let task = Task.detached(priority: priority) { () -> CGImage? in
+            guard !Task.isCancelled else { return nil }
+            return fullImage(at: url)
+        }
+        return await withTaskCancellationHandler(
+            operation: { await task.value },
+            onCancel: { task.cancel() }
+        )
+    }
+
+    // MARK: - 元数据
+
+    static func metadata(at url: URL) -> ImageMetadata {
+        let key = metadataKey(for: url)
+        if let cached = metadataCache.object(forKey: key as NSString) {
+            return cached.value
+        }
+        let value = readMetadata(at: url)
+        metadataCache.setObject(MetadataBox(value), forKey: key as NSString, cost: 1)
+        return value
+    }
+
+    static func clearCaches() {
+        imageCache.removeAll()
+        metadataCache.removeAllObjects()
+    }
+
+    /// 切图后淘汰上一张的原图缓存，避免多张高分辨率图片同时驻留内存。
+    static func evictFullImage(at url: URL) {
+        guard let maxDimension = pixelSize(at: url) else { return }
+        imageCache.remove(forKey: imageKey(for: url, maxPixelSize: maxDimension))
+    }
+
+    // MARK: - 内部实现
+
+    private static func decode(at url: URL, maxPixelSize: Int) -> CGImage? {
+        let key = imageKey(for: url, maxPixelSize: maxPixelSize)
+        if let cached = imageCache.image(forKey: key) {
+            return cached
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        // ImageIO 在生成缩略图时会应用 EXIF 方向变换。
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        imageCache.insert(image, forKey: key)
+        return image
+    }
+
+    private static func imageKey(for url: URL, maxPixelSize: Int) -> String {
+        "\(fileSignature(for: url))|\(maxPixelSize)"
+    }
+
+    private static func metadataKey(for url: URL) -> String {
+        "\(fileSignature(for: url))|metadata"
+    }
+
+    /// 把修改时间纳入缓存键，文件被外部替换后不会拿到旧图。
+    private static func fileSignature(for url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        let stamp = (try? url.resourceValues(forKeys: [.contentModificationDateKey])
+            .contentModificationDate?.timeIntervalSince1970) ?? 0
+        return "\(path)|\(stamp)"
+    }
+
+    private static func pixelSize(at url: URL) -> Int? {
+        guard
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return nil }
+
+        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let maxDimension = max(width, height)
+        return maxDimension > 0 ? maxDimension : nil
+    }
+
+    private static func readMetadata(at url: URL) -> ImageMetadata {
+        guard
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return .empty }
+
+        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let colorSpace = properties[kCGImagePropertyColorModel] as? String ?? "—"
+        let type = CGImageSourceGetType(source) as String? ?? url.pathExtension.uppercased()
+
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let date = exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? "—"
+        let make = tiff?[kCGImagePropertyTIFFMake] as? String ?? ""
+        let model = tiff?[kCGImagePropertyTIFFModel] as? String ?? ""
+        let camera = [make, model].filter { !$0.isEmpty }.joined(separator: " ")
+
+        return ImageMetadata(
+            pixelWidth: width,
+            pixelHeight: height,
+            format: UTType(type)?.localizedDescription ?? url.pathExtension.uppercased(),
+            colorSpace: colorSpace,
+            creationDate: date,
+            camera: camera.isEmpty ? "—" : camera
+        )
+    }
+}
