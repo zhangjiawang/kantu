@@ -21,6 +21,10 @@ final class AppModel: ObservableObject {
     @Published var currentImage: CGImage?
     @Published private(set) var editedImage: CGImage?
     @Published private(set) var editState = ImageEditState()
+    /// 已应用裁剪/变换后的编辑基图；后续旋转、翻转基于它继续处理。
+    private var editBaseImage: CGImage?
+    /// 已烘焙的编辑阶段；导出时在原始全分辨率图上按顺序重放。
+    private var editSegments: [ImageEditState] = []
     @Published private(set) var editRevision = 0
     @Published private(set) var isCropping = false
     @Published private(set) var cropSourceImage: CGImage?
@@ -145,7 +149,7 @@ final class AppModel: ObservableObject {
 
     /// 画布显示的图片；有未保存编辑时使用渲染后的版本。
     var displayImage: CGImage? {
-        editState.isIdentity ? currentImage : (editedImage ?? currentImage)
+        hasEdits ? (editedImage ?? editBaseImage ?? currentImage) : currentImage
     }
 
     /// 当前操作目标：浏览/网格用选中图片，比较模式用 A/B 中当前选中的一侧。
@@ -469,6 +473,8 @@ final class AppModel: ObservableObject {
         let frame = animationPlayer?.displayedFrame
         stopAnimation(restoreStatic: false)
         frozeAnimationForEditing = true
+        editBaseImage = nil
+        editSegments.removeAll()
         if let frame {
             currentImage = frame
         }
@@ -925,7 +931,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - 编辑与导出
 
-    var hasEdits: Bool { !editState.isIdentity }
+    var hasEdits: Bool { editBaseImage != nil || !editSegments.isEmpty || !editState.isIdentity }
 
     /// 已应用的编辑或尚未应用的裁剪都算未保存内容。
     var hasUnsavedWork: Bool { hasEdits || isCropping }
@@ -1078,28 +1084,24 @@ final class AppModel: ObservableObject {
     func rotateClockwise() {
         applyEditTransform {
             $0.rotationQuarterTurns = ($0.rotationQuarterTurns + 1) % 4
-            $0.cropRect = nil
         }
     }
 
     func rotateCounterClockwise() {
         applyEditTransform {
             $0.rotationQuarterTurns = ($0.rotationQuarterTurns + 3) % 4
-            $0.cropRect = nil
         }
     }
 
     func flipHorizontally() {
         applyEditTransform {
             $0.flipHorizontal.toggle()
-            $0.cropRect = nil
         }
     }
 
     func flipVertically() {
         applyEditTransform {
             $0.flipVertical.toggle()
-            $0.cropRect = nil
         }
     }
 
@@ -1117,6 +1119,8 @@ final class AppModel: ObservableObject {
         editRenderTask?.cancel()
         editRenderToken = UUID()
         editedImage = nil
+        editBaseImage = nil
+        editSegments.removeAll()
         editState = ImageEditState()
         editRevision += 1
         showToast("已重置编辑")
@@ -1133,7 +1137,18 @@ final class AppModel: ObservableObject {
     private func applyEditTransform(_ mutate: (inout ImageEditState) -> Void) {
         guard mode == .browse, currentItem != nil else { return }
         freezeAnimationForEditing()
+
         var state = editState
+        if state.cropRect != nil {
+            // 旋转/翻转应作用于已裁剪的画面，而不是把裁剪丢掉后回到原图。
+            // 先把当前裁剪（以及已有旋转/翻转）烘焙成新的基图，再清空 cropRect。
+            guard let base = editBaseImage ?? currentImage else { return }
+            guard let baked = editedImage ?? ImageEditor.render(base, state: state) else { return }
+            editBaseImage = baked
+            editSegments.append(state)
+            state = ImageEditState()
+        }
+
         mutate(&state)
         editState = state
         editRevision += 1
@@ -1143,7 +1158,8 @@ final class AppModel: ObservableObject {
 
     private func rebuildEditedImage() {
         editRenderTask?.cancel()
-        guard !editState.isIdentity, let base = currentImage else {
+        guard editBaseImage != nil || !editSegments.isEmpty || !editState.isIdentity,
+              let base = editBaseImage ?? currentImage else {
             editedImage = nil
             return
         }
@@ -1162,7 +1178,7 @@ final class AppModel: ObservableObject {
     func beginCrop() {
         guard mode == .browse, currentItem != nil else { return }
         freezeAnimationForEditing()
-        guard let base = currentImage else { return }
+        guard let base = editBaseImage ?? currentImage else { return }
         clearROI()
         cropSourceImage = ImageEditor.transformed(
             base,
@@ -1242,15 +1258,26 @@ final class AppModel: ObservableObject {
         }
 
         let state = editState
+        let segments = editSegments
         showToast("正在导出…")
         Task { [weak self] in
-            guard
-                let base = await ImageDecoder.fullImageAsync(at: item.url),
-                let rendered = ImageEditor.render(base, state: state)
-            else {
+            guard let base = await ImageDecoder.fullImageAsync(at: item.url) else {
                 self?.showToast("导出失败：无法读取原图")
                 return
             }
+            var rendered = base
+            for segment in segments {
+                guard let next = ImageEditor.render(rendered, state: segment) else {
+                    self?.showToast("导出失败：无法应用编辑")
+                    return
+                }
+                rendered = next
+            }
+            guard let final = ImageEditor.render(rendered, state: state) else {
+                self?.showToast("导出失败：无法应用编辑")
+                return
+            }
+            rendered = final
             do {
                 try ImageEditor.write(rendered, to: url, type: type, sourceURL: item.url)
                 let metadata = ImageDecoder.metadata(at: item.url)
@@ -1291,6 +1318,8 @@ final class AppModel: ObservableObject {
         editRenderTask?.cancel()
         editRenderToken = UUID()
         editedImage = nil
+        editBaseImage = nil
+        editSegments.removeAll()
         editState = ImageEditState()
         editRevision += 1
         isCropping = false
