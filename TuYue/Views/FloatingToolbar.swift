@@ -66,6 +66,14 @@ struct FloatingToolbar: View {
         HStack(spacing: 2) {
             toolbarButton("rectangle.bottomthird.inset.filled", help: "显示缩略图", active: model.showFilmstrip) { model.toggleFilmstrip() }
             toolbarButton("info.circle", help: "图片信息", active: model.showInspector) { model.toggleInspector() }
+            if model.animationInfo != nil {
+                toolbarButton(
+                    model.isAnimationPlaying ? "pause.fill" : "play.fill",
+                    help: model.isAnimationPlaying ? "暂停动图" : "播放动图"
+                ) {
+                    model.toggleAnimationPlayback()
+                }
+            }
             Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
             toolbarButton("minus.magnifyingglass", help: "缩小") { model.zoomOut() }
             Button(model.zoomText) { model.fitToWindow() }

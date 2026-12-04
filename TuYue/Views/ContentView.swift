@@ -139,14 +139,6 @@ struct ContentView: View {
                     .accessibilityHidden(true)
             }
         }
-        .onContinuousHover { phase in
-            switch phase {
-            case .active:
-                model.revealToolbar()
-            case .ended:
-                model.scheduleToolbarHide()
-            }
-        }
         .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
             guard let provider = providers.first else { return false }
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
@@ -185,6 +177,15 @@ struct ContentView: View {
             roiSourceRect: model.roiSourceRect,
             onViewportChanged: { viewport in
                 self.model.updateViewport(viewport)
+            },
+            onPointerActivity: {
+                self.model.revealToolbar()
+            },
+            onMakeView: { view in
+                self.model.attachAnimationView(view)
+            },
+            onDismantleView: { view in
+                self.model.detachAnimationView(view)
             }
         )
         .background(Color.black)

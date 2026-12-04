@@ -32,10 +32,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var canUndoFileOperation = false
     @Published var zoomScale: CGFloat = 1 {
         didSet {
+            // 动图模式全程绕开静态整图/ROI 管线，避免被第 0 帧覆盖。
+            if animationInfo != nil {
+                animationPlayer?.setZoomPaused(zoomScale > 1.5)
+                return
+            }
             guard zoomScale > 1.05 else { return }
             loadFullResolutionIfNeeded()
         }
     }
+    @Published private(set) var animationInfo: AnimationInfo?
+    @Published private(set) var isAnimationPlaying = false
     @Published var showToolbar = false
     @Published var showFilmstrip = false
     @Published var showInspector = false
@@ -60,6 +67,7 @@ final class AppModel: ObservableObject {
 
     private var currentLoadToken = UUID()
     private var toolbarHideTask: Task<Void, Never>?
+    private var lastToolbarActivity: TimeInterval = 0
     private var scanTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var fullResolutionTask: Task<Void, Never>?
@@ -73,6 +81,10 @@ final class AppModel: ObservableObject {
     private var roiTask: Task<Void, Never>?
     private var roiDebounceTask: Task<Void, Never>?
     private var roiToken = UUID()
+    private weak var animationView: InteractiveImageNSView?
+    private var animationPlayer: AnimationPlayer?
+    private var animationInfoTask: Task<Void, Never>?
+    private var frozeAnimationForEditing = false
     private var orientedSizeCache: (itemID: String, size: CGSize)?
     private let roiCache = ROICache()
     private var activeSecurityScope: URL?
@@ -344,6 +356,7 @@ final class AppModel: ObservableObject {
         }
 
         mode = newMode
+        animationPlayer?.setModePaused(newMode != .browse)
         if newMode != .browse {
             clearROI()
             showFilmstrip = false
@@ -351,7 +364,118 @@ final class AppModel: ObservableObject {
             showToolbar = true
         } else {
             showToolbar = false
+            if animationInfo != nil, animationPlayer == nil, !isCropping, !hasEdits {
+                startAnimationPlayer()
+            }
         }
+    }
+
+    // MARK: - 动图播放
+
+    func attachAnimationView(_ view: InteractiveImageNSView) {
+        animationView = view
+        guard animationInfo != nil, animationPlayer == nil, mode == .browse, !isCropping, !hasEdits else {
+            return
+        }
+        // makeNSView 阶段视图还没有尺寸；等一次布局后再按实际显示尺寸解码首帧。
+        DispatchQueue.main.async { [weak self, weak view] in
+            guard let self, let view, self.animationView === view else { return }
+            self.startAnimationPlayer()
+        }
+    }
+
+    func detachAnimationView(_ view: InteractiveImageNSView) {
+        guard animationView === view else { return }
+        animationView = nil
+        // 画布被模式切换/裁剪层移除时暂停，但保留元数据，回到浏览态可恢复。
+        animationPlayer?.stop()
+        animationPlayer = nil
+        isAnimationPlaying = false
+    }
+
+    func toggleAnimationPlayback() {
+        guard animationInfo != nil else { return }
+        if let player = animationPlayer {
+            if isAnimationPlaying {
+                player.pauseByUser()
+            } else {
+                // 放大到 1.5× 以上会因清晰度保护暂停播放，此时点播放先回到适合窗口。
+                if zoomScale > 1.5 { fitToWindow() }
+                player.playByUser()
+            }
+        } else if animationView != nil {
+            startAnimationPlayer()
+            if zoomScale > 1.5 { fitToWindow() }
+            animationPlayer?.playByUser()
+        }
+    }
+
+    private func startAnimationPlayer() {
+        guard !hasEdits, !isCropping else { return }
+        guard
+            let info = animationInfo,
+            let view = animationView,
+            animationPlayer == nil
+        else { return }
+
+        let player = AnimationPlayer(info: info)
+        player.onStateChange = { [weak self] playing in
+            self?.isAnimationPlaying = playing
+        }
+        player.onFailure = { [weak self] in
+            self?.handleAnimationFailure()
+        }
+        player.attach(view: view)
+        player.setModePaused(mode != .browse)
+        player.setZoomPaused(zoomScale > 1.5)
+
+        let autoplay = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !isCropping
+            && !hasEdits
+            && mode == .browse
+        if autoplay {
+            player.playByUser()
+        } else {
+            player.pauseByUser()
+        }
+
+        player.prepare()
+        animationPlayer = player
+    }
+
+    private func handleAnimationFailure() {
+        guard animationInfo != nil else { return }
+        stopAnimation(restoreStatic: true)
+        showToast("这张动图无法解码，已显示首帧")
+    }
+
+    private func stopAnimation(restoreStatic: Bool) {
+        animationInfoTask?.cancel()
+        animationInfoTask = nil
+        animationPlayer?.stop()
+        animationPlayer = nil
+        animationInfo = nil
+        isAnimationPlaying = false
+        frozeAnimationForEditing = false
+
+        if restoreStatic, let view = animationView {
+            view.setImage(displayImage, identifier: currentCanvasIdentifier, pixelSize: nil)
+        }
+    }
+
+    /// 进入编辑/裁剪前冻结当前帧，后续旋转、翻转、裁剪都基于用户看到的画面。
+    private func freezeAnimationForEditing() {
+        guard animationInfo != nil else { return }
+        let frame = animationPlayer?.displayedFrame
+        stopAnimation(restoreStatic: false)
+        frozeAnimationForEditing = true
+        if let frame {
+            currentImage = frame
+        }
+    }
+
+    private var currentCanvasIdentifier: String? {
+        currentItem.map { "\($0.id)#\(editRevision)" }
     }
 
     func zoomIn() {
@@ -562,17 +686,30 @@ final class AppModel: ObservableObject {
 
     func revealToolbar() {
         guard mode == .browse, !isCropping else { return }
-        showToolbar = true
+        let wasHidden = !showToolbar
+        if wasHidden {
+            showToolbar = true
+        }
         scheduleToolbarHide()
     }
 
     func scheduleToolbarHide() {
-        toolbarHideTask?.cancel()
-        guard mode == .browse, !isToolbarHovered else { return }
+        lastToolbarActivity = ProcessInfo.processInfo.systemUptime
+        guard mode == .browse, !isToolbarHovered, toolbarHideTask == nil else { return }
+
+        // 单个低频轮询任务：鼠标移动只更新时间戳，不发布 @Published，
+        // 也不为每个 mouseMoved 事件取消/重建 Task。
         toolbarHideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
-            guard let self, !Task.isCancelled, !self.isToolbarHovered else { return }
-            self.showToolbar = false
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { break }
+                guard self.mode == .browse, !self.isToolbarHovered else { continue }
+                if ProcessInfo.processInfo.systemUptime - self.lastToolbarActivity >= 1.8 {
+                    self.showToolbar = false
+                    break
+                }
+            }
+            self?.toolbarHideTask = nil
         }
     }
 
@@ -580,6 +717,8 @@ final class AppModel: ObservableObject {
         isToolbarHovered = hovering
         if hovering {
             toolbarHideTask?.cancel()
+            toolbarHideTask = nil
+            lastToolbarActivity = ProcessInfo.processInfo.systemUptime
             showToolbar = true
         } else {
             scheduleToolbarHide()
@@ -792,6 +931,8 @@ final class AppModel: ObservableObject {
     var hasUnsavedWork: Bool { hasEdits || isCropping }
 
     var currentImageNeedsROI: Bool {
+        // 动图期间禁用 ROI，避免局部解码固定落到第 0 帧。
+        guard animationInfo == nil else { return false }
         guard
             LargeImageSettings.mode == .roi,
             let size = currentOrientedPixelSize()
@@ -831,6 +972,7 @@ final class AppModel: ObservableObject {
     /// 浏览画布报告可见区域；只有超大图放大到足够程度才请求 ROI。
     func updateViewport(_ viewport: ImageViewport) {
         guard
+            animationInfo == nil,
             mode == .browse,
             !isCropping,
             !hasEdits,
@@ -978,10 +1120,19 @@ final class AppModel: ObservableObject {
         editState = ImageEditState()
         editRevision += 1
         showToast("已重置编辑")
+
+        // 编辑时冻结了动图；重置后重新识别，让画面恢复播放。
+        if frozeAnimationForEditing {
+            frozeAnimationForEditing = false
+            if let item = currentItem {
+                detectAnimation(url: item.url, itemID: item.id, token: currentLoadToken)
+            }
+        }
     }
 
     private func applyEditTransform(_ mutate: (inout ImageEditState) -> Void) {
         guard mode == .browse, currentItem != nil else { return }
+        freezeAnimationForEditing()
         var state = editState
         mutate(&state)
         editState = state
@@ -1009,7 +1160,9 @@ final class AppModel: ObservableObject {
     }
 
     func beginCrop() {
-        guard mode == .browse, currentItem != nil, let base = currentImage else { return }
+        guard mode == .browse, currentItem != nil else { return }
+        freezeAnimationForEditing()
+        guard let base = currentImage else { return }
         clearROI()
         cropSourceImage = ImageEditor.transformed(
             base,
@@ -1147,6 +1300,7 @@ final class AppModel: ObservableObject {
     // MARK: - 渐进式图片加载
 
     private func loadCurrentImage() {
+        stopAnimation(restoreStatic: false)
         clearROI()
         roiCache.removeAll()
         orientedSizeCache = nil
@@ -1205,10 +1359,35 @@ final class AppModel: ObservableObject {
                 self.loadFullResolutionIfNeeded()
             }
         }
+
+        // 元数据解析放后台，不阻塞首帧展示。
+        detectAnimation(url: url, itemID: itemID, token: token)
+    }
+
+    /// 后台识别动图元数据；识别成功后接管画布播放。
+    private func detectAnimation(url: URL, itemID: String, token: UUID) {
+        animationInfoTask?.cancel()
+        animationInfoTask = Task { [weak self] in
+            let info = await Task.detached(priority: .utility) {
+                AnimationDecoder.info(at: url)
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            guard self.currentLoadToken == token, self.currentItem?.id == itemID else { return }
+            // 检测到达前用户已开始编辑/裁剪时，保持静态画面，不再接管画布。
+            guard !self.hasEdits, !self.isCropping else { return }
+            self.animationInfo = info
+            guard info != nil else { return }
+            // 元数据到达前可能已因放大启动了静态原图解码，动图模式下不再需要它。
+            self.fullResolutionTask?.cancel()
+            self.fullResolutionTask = nil
+            self.fullResolutionTarget = nil
+            self.startAnimationPlayer()
+        }
     }
 
     /// 放大到 100% 以上时，在后台解码原图并替换画布内容。
     private func loadFullResolutionIfNeeded() {
+        guard animationInfo == nil else { return }
         guard let item = currentItem, zoomScale > 1.05 else { return }
         // 超大图走预览 + ROI，不再整图解码。
         guard !currentImageNeedsROI else { return }
@@ -1229,6 +1408,11 @@ final class AppModel: ObservableObject {
                 self.currentItem?.id == itemID
             else { return }
 
+            guard self.animationInfo == nil else {
+                // 解码期间已识别为动图，丢弃静态原图结果并允许后续重试。
+                self.fullResolutionTarget = nil
+                return
+            }
             guard let full else {
                 // 解码失败时允许下次缩放重试。
                 self.fullResolutionTarget = nil

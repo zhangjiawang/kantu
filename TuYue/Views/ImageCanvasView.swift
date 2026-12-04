@@ -33,6 +33,12 @@ struct ImageCanvasView: NSViewRepresentable {
     /// ROI 在整图坐标系中的归一化矩形，原点左上。
     var roiSourceRect: CGRect = .zero
     var onViewportChanged: ((ImageViewport) -> Void)?
+    /// 鼠标在画布上移动/进入时回调；用于低频显示工具栏，不经过 SwiftUI hover。
+    var onPointerActivity: (() -> Void)?
+    /// 动图播放器需要直接持有 NSView；创建时回传。
+    var onMakeView: ((InteractiveImageNSView) -> Void)?
+    /// 画布被 SwiftUI 拆除时回传，用于停止动图播放器。
+    var onDismantleView: ((InteractiveImageNSView) -> Void)?
 
     init(
         image: CGImage?,
@@ -45,7 +51,10 @@ struct ImageCanvasView: NSViewRepresentable {
         zoomAnchor: ImageZoomAnchor = .center,
         roiImage: CGImage? = nil,
         roiSourceRect: CGRect = .zero,
-        onViewportChanged: ((ImageViewport) -> Void)? = nil
+        onViewportChanged: ((ImageViewport) -> Void)? = nil,
+        onPointerActivity: (() -> Void)? = nil,
+        onMakeView: ((InteractiveImageNSView) -> Void)? = nil,
+        onDismantleView: ((InteractiveImageNSView) -> Void)? = nil
     ) {
         self.image = image
         self.imageID = imageID
@@ -58,17 +67,41 @@ struct ImageCanvasView: NSViewRepresentable {
         self.roiImage = roiImage
         self.roiSourceRect = roiSourceRect
         self.onViewportChanged = onViewportChanged
+        self.onPointerActivity = onPointerActivity
+        self.onMakeView = onMakeView
+        self.onDismantleView = onDismantleView
     }
 
     func makeNSView(context: Context) -> InteractiveImageNSView {
         let view = InteractiveImageNSView()
         configure(view)
+        view.onPointerActivity = { [weak view] in
+            guard view != nil else { return }
+            onPointerActivity?()
+        }
+        view.onDismantle = { [weak view] in
+            guard let view else { return }
+            onDismantleView?(view)
+        }
+        onMakeView?(view)
         return view
+    }
+
+    static func dismantleNSView(_ nsView: InteractiveImageNSView, coordinator: ()) {
+        nsView.onDismantle?()
+        nsView.onDismantle = nil
     }
 
     func updateNSView(_ nsView: InteractiveImageNSView, context: Context) {
         configure(nsView)
-        nsView.setImage(image, identifier: imageID, pixelSize: imagePixelSize)
+        nsView.onPointerActivity = { [weak nsView] in
+            guard nsView != nil else { return }
+            onPointerActivity?()
+        }
+        // 播放期间由 AnimationPlayer 直接替换 image；静态回写会覆盖当前帧。
+        if !nsView.isShowingAnimationFrame {
+            nsView.setImage(image, identifier: imageID, pixelSize: imagePixelSize)
+        }
         nsView.finishStaleMagnifyIfNeeded()
         // 捏合中的视图以内部状态为准，避免外部绑定晚一拍回写导致画面漂移。
         if !nsView.isMagnifying {
@@ -131,8 +164,60 @@ final class InteractiveImageNSView: NSView {
     var onViewportChanged: ((ImageViewport) -> Void)?
     var onZoomChanged: ((CGFloat) -> Void)?
     var onPanChanged: ((CGPoint) -> Void)?
+    var onPointerActivity: (() -> Void)?
+    var onDismantle: (() -> Void)?
+
+    private var pointerTrackingArea: NSTrackingArea?
+    private var topHoverTrackingArea: NSTrackingArea?
+
+    private(set) var isShowingAnimationFrame = false
+    private var animationGeneration: UUID?
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // NSTrackingArea 的 .mouseMoved 需要窗口接收 mouseMoved 事件。
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerTrackingArea {
+            removeTrackingArea(pointerTrackingArea)
+        }
+        if let topHoverTrackingArea {
+            removeTrackingArea(topHoverTrackingArea)
+        }
+        // 整个画布只跟踪进入/离开，避免鼠标在图片上滑动时持续产生 mouseMoved。
+        let enterArea = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(enterArea)
+        pointerTrackingArea = enterArea
+
+        // 只在顶部工具栏区域跟踪移动，用来重新唤出自动隐藏的工具栏。
+        let topRect = CGRect(x: 0, y: bounds.height - 100, width: bounds.width, height: 100)
+        let topArea = NSTrackingArea(
+            rect: topRect,
+            options: [.mouseMoved, .activeInKeyWindow],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(topArea)
+        topHoverTrackingArea = topArea
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onPointerActivity?()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onPointerActivity?()
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -166,6 +251,34 @@ final class InteractiveImageNSView: NSView {
             needsDisplay = true
             notifyViewportChanged()
         }
+    }
+
+    // MARK: - 动图帧
+
+    /// 播放器接管画布：只换帧位图，不改变像素尺寸、缩放、平移或 ROI。
+    func beginAnimationFrames(generation: UUID) {
+        // 首帧真正到达前不要挡住静态 image 回写；解码失败时仍能显示预览/首帧。
+        animationGeneration = generation
+    }
+
+    func updateAnimationFrame(_ frame: CGImage, generation: UUID) {
+        guard animationGeneration == generation else { return }
+        isShowingAnimationFrame = true
+        image = frame
+        needsDisplay = true
+    }
+
+    func endAnimationFrames(generation: UUID) {
+        guard animationGeneration == generation else { return }
+        animationGeneration = nil
+        isShowingAnimationFrame = false
+    }
+
+    /// 播放目标像素尺寸：窗口点尺寸 × 屏幕缩放。
+    var displayTargetPixelSize: CGFloat {
+        let scale = window?.backingScaleFactor ?? 2
+        let longest = max(bounds.width, bounds.height)
+        return longest > 0 ? longest * scale : 1600
     }
 
     func setZoomScale(_ value: CGFloat) {

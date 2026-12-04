@@ -1,4 +1,4 @@
-# 看图 1.0.1 独立分发
+# 看图 1.1.0 独立分发
 
 ## 产物
 
@@ -10,8 +10,8 @@
 
 生成：
 
-- `dist/看图-1.0.1.dmg`：拖入 Applications 安装
-- `dist/看图-1.0.1.zip`
+- `dist/看图-1.1.0.dmg`：拖入 Applications 安装
+- `dist/看图-1.1.0.zip`
 - `dist/SHA256SUMS`
 
 ## 正式签名与公证
@@ -35,10 +35,10 @@ NOTARY_PROFILE="notary-profile" \
 
 ## 上传 GitHub Release
 
-1. 打 tag：`git tag v1.0.1 && git push origin main --tags`
+1. 打 tag：`git tag v1.1.0 && git push origin main --tags`
 2. 新建 GitHub Release，上传：
-   - `dist/看图-1.0.1.dmg`
-   - `dist/看图-1.0.1.zip`
+   - `dist/看图-1.1.0.dmg`
+   - `dist/看图-1.1.0.zip`
    - `dist/SHA256SUMS`
 3. 官网下载按钮直接链接到 GitHub Release 的 DMG/ZIP 固定链接。
 

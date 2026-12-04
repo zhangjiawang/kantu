@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 1.1.0（已完成，2026-12-04）
+
+动图播放：`AnimationDecoder` 解析 GIF/APNG/WebP 帧元数据；`AnimationFrameCache` 提供 16MiB 全帧模式和 20MiB/2–3 帧环形模式；`AnimationPlayer` 用 `NSView.displayLink` 直驱 `InteractiveImageNSView.updateAnimationFrame`。超过 1.5× 暂停并解码当前帧高清静态图；帧合成依赖 ImageIO 已合成输出，disposal/blend 仍需完整夹具验收。
+
 ### Native 0.9.0（已完成，2026-12-04）
 
 沙盒与书签：启用 App Sandbox 和用户选择文件读写；`BookmarkStore` 保存上次打开项的 security-scoped bookmark，启动后恢复。打开文件夹/单文件、外部对比图分别持有/释放安全作用域；单文件授权无法枚举父目录时退化为单图浏览。Developer ID 签名、公证与正式 Bundle ID 待证书/域名确定后处理。

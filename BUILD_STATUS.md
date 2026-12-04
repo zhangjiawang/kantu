@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **1.0.1**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **1.1.0**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/看图.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 37 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 64 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -216,6 +216,17 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 外部对比图设置时申请独立安全作用域，切换/清除/交换/退出时释放。
 - 新增 `BookmarkStoreTests`；版本号 0.8.5 → 0.9.0（build 26）。
 
+## 1.1.0 变更（动图播放）
+
+- 新增 GIF / APNG / WebP 动图识别、延时/循环解析和单帧解码。
+- 新增 `AnimationFrameCache`：小动图 ≤16MiB 全帧缓存；大动图 2–3 帧环形缓存，帧预算 20MiB；内存压力清理。
+- 新增 `AnimationPlayer`：`NSView.displayLink` 驱动，单在途预取、超时跳帧、暂停/恢复、窗口失活/遮挡暂停。
+- 动图帧通过 `InteractiveImageNSView.updateAnimationFrame` 直驱，不进入 SwiftUI `@Published`，不触发 ROI/整图管线。
+- 放大超过 1.5× 自动暂停并解码当前帧高清静态图；缩回后恢复播放。
+- 修复鼠标在图片上滑动时触发 SwiftUI 高频 hover、导致动图卡顿的问题：改为 NSView tracking area，顶部 100pt 唤醒工具栏。
+- 多页 TIFF 不再误判为动图；所有帧解码失败时回退静态首帧。
+- 版本号 1.0.1 → 1.1.0（build 29）。
+
 ## 1.0.1 变更
 
 - 恢复窗口左上角标准红绿灯；红色关闭按钮改为走统一的 `closeMainWindow` 逻辑，未保存编辑会确认，并按退出设置决定关闭/退出。
@@ -311,6 +322,10 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 1.0.0：App 为 arm64 + x86_64 通用二进制，Bundle ID `com.jiawang.kantu`。
 - 1.0.0：DMG/ZIP 的 SHA256SUMS 校验通过；当前 ad-hoc 产物被 Gatekeeper 拒绝，需 Developer ID 签名/公证后才能公开分发。
 - 1.0.1：标准红绿灯显示正常；点红色关闭弹出未保存编辑确认，取消后窗口保留。
+- 1.1.0：64 个测试通过。
+- 1.1.0：GIF 帧切换、暂停/恢复；APNG/WebP 帧解码通过。
+- 1.1.0：3000×2000 GIF 放大 195% 自动暂停，显示当前帧高清静态图，暂停 CPU 从约 35% 降至 0.3%。
+- 1.1.0：鼠标在图片主体上滑动不再触发 SwiftUI hover；顶部区域仍可唤出工具栏。
 
 ## 尚未执行
 

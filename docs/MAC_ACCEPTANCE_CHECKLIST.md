@@ -78,6 +78,15 @@
 - [ ] 有 Developer ID 时签名、公证、staple 和 Gatekeeper 验证通过。
 - [ ] 官网/GitHub 上的 DMG/ZIP 与 SHA256SUMS 一致。
 
+## 动图播放
+
+- [ ] GIF / APNG / WebP 打开后自动播放，帧序和延时正确。
+- [ ] 小动图循环播放时无明显重复解码开销。
+- [ ] 大动图切图/网格/裁剪后 displayLink 停止、帧缓存释放。
+- [ ] 放大超过 1.5× 暂停并显示当前帧高清静态图；缩回后恢复。
+- [ ] GIF disposal/blend、APNG 偏移、WebP 残影无异常。
+- [ ] 4K/100 帧动图内存与掉帧达到目标。
+
 ## 沙盒与书签
 
 - [ ] App Sandbox 开启后，可通过打开面板打开图片/文件夹。
