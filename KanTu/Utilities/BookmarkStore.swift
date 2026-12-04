@@ -3,6 +3,7 @@ import Foundation
 /// 保存/恢复用户选择文件或文件夹的 security-scoped bookmark。
 enum BookmarkStore {
     static let lastOpenedKey = "KanTu.lastOpenedBookmark"
+    static let lastFolderKey = "KanTu.lastFolderBookmark"
 
     static func save(_ url: URL, key: String = lastOpenedKey) {
         guard let data = try? url.bookmarkData(

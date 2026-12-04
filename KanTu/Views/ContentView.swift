@@ -160,6 +160,15 @@ struct ContentView: View {
             }
             return true
         }
+        .alert("浏览同目录图片？", isPresented: Binding(
+            get: { model.folderAccessRequest != nil },
+            set: { if !$0 { model.dismissFolderAccessRequest() } }
+        )) {
+            Button("选择文件夹") { model.authorizeFolderAccess() }
+            Button("只打开这张", role: .cancel) { model.dismissFolderAccessRequest() }
+        } message: {
+            Text("macOS 目前只授权了当前文件。选择图片所在文件夹后，看图可以加载并浏览同目录图片。")
+        }
         .animation(.easeInOut(duration: 0.18), value: model.showToolbar)
         .animation(.easeInOut(duration: 0.18), value: model.showFilmstrip)
         .animation(.easeInOut(duration: 0.18), value: model.showInspector)

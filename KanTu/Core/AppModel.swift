@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Combine
 import Foundation
 import ImageIO
@@ -9,6 +10,11 @@ struct AppToast: Identifiable, Equatable {
     let id = UUID()
     let text: String
     let canUndo: Bool
+}
+
+struct FolderAccessRequest: Identifiable {
+    let id = UUID()
+    let fileURL: URL
 }
 
 @MainActor
@@ -25,6 +31,8 @@ final class AppModel: ObservableObject {
     private var editBaseImage: CGImage?
     /// 已烘焙的编辑阶段；导出时在原始全分辨率图上按顺序重放。
     private var editSegments: [ImageEditState] = []
+    /// 当前编辑结果是否已经成功导出；导出后不再重复提示未保存。
+    private var editWasExported = false
     @Published private(set) var editRevision = 0
     @Published private(set) var isCropping = false
     @Published private(set) var cropSourceImage: CGImage?
@@ -50,6 +58,7 @@ final class AppModel: ObservableObject {
     @Published var showToolbar = false
     @Published var showFilmstrip = false
     @Published var showInspector = false
+    @Published var folderAccessRequest: FolderAccessRequest?
     @Published var isToolbarHovered = false
     @Published var searchText = ""
     @Published var sortOrder: ImageSortOrder = .name
@@ -73,6 +82,9 @@ final class AppModel: ObservableObject {
     private var toolbarHideTask: Task<Void, Never>?
     private var lastToolbarActivity: TimeInterval = 0
     private var scanTask: Task<Void, Never>?
+    private var folderMonitor: DispatchSourceFileSystemObject?
+    private var folderMonitorURL: URL?
+    private var folderRefreshTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var fullResolutionTask: Task<Void, Never>?
     private var preloadTasks: [Task<Void, Never>] = []
@@ -129,6 +141,8 @@ final class AppModel: ObservableObject {
     }
 
     deinit {
+        folderRefreshTask?.cancel()
+        folderMonitor?.cancel()
         if let defaultsObserver {
             NotificationCenter.default.removeObserver(defaultsObserver)
         }
@@ -220,8 +234,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func open(url: URL) {
+    func open(url: URL, selectingFileURL: URL? = nil) {
         guard confirmDiscardEdits(action: "打开其他图片") else { return }
+        folderAccessRequest = nil
         compareLeftExternal = nil
         compareRightExternal = nil
         stopScope(&compareLeftScope)
@@ -242,15 +257,33 @@ final class AppModel: ObservableObject {
 
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
         let folder = isDirectory ? url : url.deletingLastPathComponent()
+        let requestedFile = selectingFileURL ?? (isDirectory ? nil : url)
         currentFolderURL = folder.standardizedFileURL
 
+        stopFolderMonitor()
         activeSecurityScope?.stopAccessingSecurityScopedResource()
         activeSecurityScope = nil
-        let scopeURL = isDirectory ? folder : url
-        if scopeURL.startAccessingSecurityScopedResource() {
-            activeSecurityScope = scopeURL
+
+        // 单文件打开时，优先复用之前授权过的父文件夹；
+        // 否则只能拿到单个文件的安全作用域。
+        var folderAccessStarted = false
+        if isDirectory {
+            folderAccessStarted = folder.startAccessingSecurityScopedResource()
+        } else if let savedFolder = BookmarkStore.resolve(key: BookmarkStore.lastFolderKey),
+                  savedFolder.standardizedFileURL == folder.standardizedFileURL {
+            folderAccessStarted = savedFolder.startAccessingSecurityScopedResource()
         }
+
+        if folderAccessStarted {
+            activeSecurityScope = folder
+            BookmarkStore.save(folder, key: BookmarkStore.lastFolderKey)
+        } else if url.startAccessingSecurityScopedResource() {
+            activeSecurityScope = url
+        }
+
+        let scopeURL = activeSecurityScope ?? url
         BookmarkStore.save(scopeURL)
+        let shouldMonitorFolder = folderAccessStarted
 
         scanTask = Task { [weak self] in
             guard let self else { return }
@@ -258,12 +291,18 @@ final class AppModel: ObservableObject {
                 var found = try await ImageLibrary.images(in: folder)
                 guard !Task.isCancelled, self.currentLoadToken == token else { return }
 
+                let needsFolderAccess = !isDirectory
+                    && !folderAccessStarted
+                    && found.count <= 1
                 if !isDirectory, !found.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) {
                     found.append(ImageItem(url: url))
                 }
                 found.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 self.images = found
                 self.isScanning = false
+                if shouldMonitorFolder {
+                    self.startFolderMonitor(folder)
+                }
 
                 guard !found.isEmpty else {
                     self.currentIndex = 0
@@ -272,9 +311,16 @@ final class AppModel: ObservableObject {
                     return
                 }
 
-                self.currentIndex = isDirectory
-                    ? 0
-                    : (found.firstIndex(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) ?? 0)
+                if let requestedFile,
+                   let index = found.firstIndex(where: {
+                       $0.url.standardizedFileURL == requestedFile.standardizedFileURL
+                   }) {
+                    self.currentIndex = index
+                } else {
+                    self.currentIndex = isDirectory
+                        ? 0
+                        : (found.firstIndex(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) ?? 0)
+                }
                 self.resetEditStateForNewImage()
                 self.compareLeftIndex = self.currentIndex
                 self.compareRightIndex = min(self.currentIndex + 1, found.count - 1)
@@ -284,6 +330,9 @@ final class AppModel: ObservableObject {
                 self.zoomScale = 1
                 self.loadCurrentImage()
                 self.revealToolbar()
+                if needsFolderAccess, let requestedFile {
+                    self.folderAccessRequest = FolderAccessRequest(fileURL: requestedFile)
+                }
             } catch is CancellationError {
                 // 被更新的打开请求取代，保持新请求的状态。
             } catch {
@@ -297,6 +346,7 @@ final class AppModel: ObservableObject {
                     self.mode = .browse
                     self.loadCurrentImage()
                     self.revealToolbar()
+                    self.folderAccessRequest = FolderAccessRequest(fileURL: requestedFile ?? url)
                 } else {
                     self.isScanning = false
                     self.loadError = "无法读取文件夹：\(error.localizedDescription)"
@@ -475,6 +525,7 @@ final class AppModel: ObservableObject {
         frozeAnimationForEditing = true
         editBaseImage = nil
         editSegments.removeAll()
+        editWasExported = false
         if let frame {
             currentImage = frame
         }
@@ -644,6 +695,117 @@ final class AppModel: ObservableObject {
         }
 
         showToast("已撤销：文件已移回原位置")
+    }
+
+    func dismissFolderAccessRequest() {
+        folderAccessRequest = nil
+    }
+
+    func authorizeFolderAccess() {
+        guard let request = folderAccessRequest else { return }
+        folderAccessRequest = nil
+        NSApp.activate(ignoringOtherApps: true)
+
+        let panel = NSOpenPanel()
+        panel.title = "浏览同目录图片"
+        panel.message = "macOS 目前只授权了当前文件。选择图片所在文件夹后，看图可以加载并浏览同目录图片。"
+        panel.prompt = "授权并浏览"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = request.fileURL.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        open(url: folder, selectingFileURL: request.fileURL)
+    }
+
+    // MARK: - 文件夹监听
+
+    private func startFolderMonitor(_ folder: URL) {
+        stopFolderMonitor()
+        let fd = Darwin.open(folder.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .rename, .delete, .link],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            Task { @MainActor in
+                self?.scheduleFolderRefresh()
+            }
+        }
+        source.setCancelHandler {
+            Darwin.close(fd)
+        }
+        folderMonitor = source
+        folderMonitorURL = folder
+        source.resume()
+    }
+
+    private func stopFolderMonitor() {
+        folderRefreshTask?.cancel()
+        folderRefreshTask = nil
+        folderMonitor?.cancel()
+        folderMonitor = nil
+        folderMonitorURL = nil
+    }
+
+    private func scheduleFolderRefresh() {
+        guard currentFolderURL != nil else { return }
+        folderRefreshTask?.cancel()
+        folderRefreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await self?.refreshFolderContents()
+        }
+    }
+
+    private func refreshFolderContents() async {
+        guard let folder = currentFolderURL, !isScanning else { return }
+        let token = currentLoadToken
+        let previousCurrentURL = currentItem?.url.standardizedFileURL
+        let previousIndex = currentIndex
+
+        guard let found = try? await ImageLibrary.images(in: folder) else { return }
+        guard
+            !Task.isCancelled,
+            currentFolderURL == folder,
+            currentLoadToken == token
+        else { return }
+
+        var sorted = found
+        sorted.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        images = sorted
+        loadError = nil
+
+        guard !sorted.isEmpty else {
+            stopAnimation(restoreStatic: false)
+            clearROI()
+            resetEditStateForNewImage()
+            currentIndex = 0
+            currentImage = nil
+            isLoading = false
+            showToast("文件夹中的图片已全部移除")
+            return
+        }
+
+        if let previousCurrentURL,
+           let index = sorted.firstIndex(where: { $0.url.standardizedFileURL == previousCurrentURL }) {
+            currentIndex = index
+        } else {
+            resetEditStateForNewImage()
+            currentIndex = min(previousIndex, sorted.count - 1)
+            zoomScale = 1
+            loadCurrentImage()
+            showToast("当前图片已被移除，已切换到相邻图片")
+        }
+
+        compareLeftIndex = min(compareLeftIndex, sorted.count - 1)
+        compareRightIndex = min(compareRightIndex, sorted.count - 1)
+        if sorted.count > 1, compareLeftIndex == compareRightIndex {
+            compareRightIndex = (compareLeftIndex + 1) % sorted.count
+        }
     }
 
     private func removeFromLibrary(_ item: ImageItem, wasCurrent: Bool) {
@@ -934,7 +1096,7 @@ final class AppModel: ObservableObject {
     var hasEdits: Bool { editBaseImage != nil || !editSegments.isEmpty || !editState.isIdentity }
 
     /// 已应用的编辑或尚未应用的裁剪都算未保存内容。
-    var hasUnsavedWork: Bool { hasEdits || isCropping }
+    var hasUnsavedWork: Bool { (hasEdits && !editWasExported) || isCropping }
 
     var currentImageNeedsROI: Bool {
         // 动图期间禁用 ROI，避免局部解码固定落到第 0 帧。
@@ -1121,6 +1283,7 @@ final class AppModel: ObservableObject {
         editedImage = nil
         editBaseImage = nil
         editSegments.removeAll()
+        editWasExported = false
         editState = ImageEditState()
         editRevision += 1
         showToast("已重置编辑")
@@ -1150,6 +1313,7 @@ final class AppModel: ObservableObject {
         }
 
         mutate(&state)
+        editWasExported = false
         editState = state
         editRevision += 1
         editedImage = nil
@@ -1205,6 +1369,7 @@ final class AppModel: ObservableObject {
 
         var state = editState
         state.cropRect = isFull ? nil : clamped
+        editWasExported = false
         editState = state
         editRevision += 1
         editedImage = nil
@@ -1280,6 +1445,8 @@ final class AppModel: ObservableObject {
             rendered = final
             do {
                 try ImageEditor.write(rendered, to: url, type: type, sourceURL: item.url)
+                self?.editedImage = rendered
+                self?.editWasExported = true
                 let metadata = ImageDecoder.metadata(at: item.url)
                 let downsampled = max(metadata.pixelWidth, metadata.pixelHeight) > max(rendered.width, rendered.height)
                 self?.showToast("已导出：\(url.lastPathComponent)\(downsampled ? "（超大图已降采样）" : "")")
@@ -1320,6 +1487,7 @@ final class AppModel: ObservableObject {
         editedImage = nil
         editBaseImage = nil
         editSegments.removeAll()
+        editWasExported = false
         editState = ImageEditState()
         editRevision += 1
         isCropping = false

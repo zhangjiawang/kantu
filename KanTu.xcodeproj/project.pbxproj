@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		EE20000000000000000000001 /* DefaultAppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE10000000000000000000001 /* DefaultAppSettings.swift */; };
 		AA20000000000000000000001 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6522B9237D5859F4BACB676D /* InspectorView.swift */; };
 		A20000000000000000000001 /* ImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* ImageCache.swift */; };
 		25EB1AEBE8395949AB4D6AC7 /* ImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 816EE82957A8582CA2049337 /* ImageDecoder.swift */; };
@@ -49,6 +50,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		EE10000000000000000000001 /* DefaultAppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultAppSettings.swift; sourceTree = "<group>"; };
 		A10000000000000000000001 /* ImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCache.swift; sourceTree = "<group>"; };
 		0448A6CEC5065345A9AF854F /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		07FFAA7A6C355801A19084AA /* GlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassStyle.swift; sourceTree = "<group>"; };
@@ -190,6 +192,7 @@
 				K10000000000000000000002,
 				H10000000000000000000010,
 				H10000000000000000000011,
+				EE10000000000000000000001,
 			);
 			path = Utilities;
 			sourceTree = "<group>";
@@ -318,6 +321,7 @@
 				J20000000000000000000004,
 				K20000000000000000000001,
 				K20000000000000000000002,
+				EE20000000000000000000001,
 				AB20000000000000000000001 /* AnimationDecoder.swift in Sources */,
 				AB20000000000000000000002 /* AnimationFrameCache.swift in Sources */,
 				AB20000000000000000000003 /* AnimationPlayer.swift in Sources */,

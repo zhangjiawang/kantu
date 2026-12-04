@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @StateObject private var defaultApps = DefaultAppManager()
+
     @AppStorage(ZoomSettings.maxZoomPercentKey)
     private var maxZoomPercent = ZoomSettings.defaultMaxZoomPercent
 
@@ -73,6 +75,41 @@ struct SettingsView: View {
             }
 
             Section {
+                HStack {
+                    Button("全部设为默认") {
+                        defaultApps.setAll(true)
+                    }
+                    .disabled(defaultApps.isApplyingAll || !defaultApps.busyFormats.isEmpty || defaultApps.allAreDefault)
+
+                    Button("恢复全部默认应用") {
+                        defaultApps.setAll(false)
+                    }
+                    .disabled(defaultApps.isApplyingAll || !defaultApps.busyFormats.isEmpty)
+
+                    if defaultApps.isApplyingAll {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+
+                ForEach(DefaultAppManager.featuredFormats) { format in
+                    defaultFormatRow(format)
+                }
+
+                DisclosureGroup("更多格式（ImageIO 支持）") {
+                    ForEach(DefaultAppManager.otherFormats) { format in
+                        defaultFormatRow(format)
+                    }
+                }
+            } header: {
+                Text("默认打开格式")
+            } footer: {
+                Text("列表包含 ImageIO 能读取的全部图片格式，常用格式在顶部。macOS 可能显示系统确认；关闭时会恢复此前默认应用或系统可用的预览应用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("按 Esc 关闭窗口", isOn: $escapeClosesWindow)
                 Toggle("关闭窗口时退出看图", isOn: $quitWhenWindowCloses)
             } header: {
@@ -84,11 +121,36 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 380, height: 500)
+        .frame(width: 380, height: 720)
         .onAppear {
             ZoomSettings.registerDefaults()
             WindowBehaviorSettings.registerDefaults()
             LargeImageSettings.registerDefaults()
+            defaultApps.refresh()
+        }
+        .alert("无法设置默认应用", isPresented: Binding(
+            get: { defaultApps.errorMessage != nil },
+            set: { if !$0 { defaultApps.clearError() } }
+        )) {
+            Button("好") { defaultApps.clearError() }
+        } message: {
+            Text(defaultApps.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func defaultFormatRow(_ format: DefaultAppFormat) -> some View {
+        HStack {
+            Toggle(format.title, isOn: Binding(
+                get: { defaultApps.isDefault[format.id] ?? false },
+                set: { defaultApps.setDefault($0, for: format) }
+            ))
+            .disabled(defaultApps.isApplyingAll || defaultApps.busyFormats.contains(format.id))
+
+            if defaultApps.busyFormats.contains(format.id) {
+                ProgressView()
+                    .controlSize(.small)
+            }
         }
     }
 
