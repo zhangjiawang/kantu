@@ -42,9 +42,28 @@ enum ImageDecoder {
         decode(at: url, maxPixelSize: maxPixelSize)
     }
 
-    /// 网格/缩略图条使用的小图。
+    /// 网格/缩略图条使用的小图；优先读磁盘缓存。
     static func thumbnail(at url: URL, maxPixelSize: Int) -> CGImage? {
         decode(at: url, maxPixelSize: maxPixelSize)
+    }
+
+    static func thumbnailAsync(
+        at url: URL,
+        maxPixelSize: Int,
+        priority: TaskPriority = .utility
+    ) async -> CGImage? {
+        let key = cacheKey(for: url, maxPixelSize: maxPixelSize)
+        if let cached = await ThumbnailDiskCache.shared.image(for: key) {
+            imageCache.insert(cached, forKey: key)
+            return cached
+        }
+        guard let image = await decodeAsync(at: url, maxPixelSize: maxPixelSize, priority: priority) else {
+            return nil
+        }
+        if let data = ThumbnailDiskCache.pngData(for: image) {
+            await ThumbnailDiskCache.shared.store(data, for: key)
+        }
+        return image
     }
 
     /// 用户放大到 100% 以上时按需解码的原始分辨率图片。

@@ -1,6 +1,6 @@
 # 构建状态记录
 
-最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.6.3**。
+最近一次构建：2026-12-04，macOS 26.6.2 (25G83) / Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，Apple Silicon (arm64)。当前版本 **0.7.0**。
 
 ## 构建结果
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | App | `./run.sh`（Debug） | `** BUILD SUCCEEDED **`，产物 `build/Build/Products/Debug/TuYue.app` |
 | 性能基准 | `./benchmark.sh`（Release） | `** BUILD SUCCEEDED **`，产物 `build-bench/Build/Products/Release/TuYueBenchmarks` |
-| 单元测试 | `./test.sh`（Debug） | 17 个测试通过，`** TEST SUCCEEDED **` |
+| 单元测试 | `./test.sh`（Debug） | 21 个测试通过，`** TEST SUCCEEDED **` |
 
 App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行。
 
@@ -146,6 +146,14 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 当前 17 个单元测试覆盖：16-bit/灰度/CMYK/P3、旋转+裁剪尺寸、EXIF/GPS/DPI、缓存键、平移边界。
 - 版本号 0.6.2 → 0.6.3（build 17）。
 
+## 0.7.0 变更
+
+- 新增 `ThumbnailDiskCache` actor：`~/Library/Caches/<bundle>/Thumbnails`，键为 URL + 修改时间 + 目标尺寸，PNG 原子写入，默认上限 512 MB，按修改时间清理到约 90%。
+- `ThumbnailView` 改走 `ImageDecoder.thumbnailAsync`：磁盘命中直接读小图并回填内存缓存，未命中才解码。
+- 网格（720px）、胶片条（360px）、简介缩略图（900px）共享同一套磁盘缓存。
+- 设置新增「捏合缩放锚点」：窗口中心 / 鼠标指针，默认窗口中心；浏览画布按设置传入 `zoomAnchor`，比较模式保持指针锚点。
+- 新增磁盘缓存与锚点设置测试；版本号 0.6.3 → 0.7.0（build 18）。
+
 ## 已验证
 
 - App 实际启动，浏览、网格、双图比较三种模式在 4 张测试图（50MP JPEG / 1800px JPEG / 旋转 PNG / HEIC）上正常。
@@ -201,6 +209,8 @@ App 为 arm64、ad-hoc 签名，无需 Apple Developer Team 即可本机运行�
 - 0.6.3：16-bit 源图旋转后导出 TIFF/PNG 仍为 16-bit RGB；CMYK/16-bit 灰度/P3 转换测试通过。
 - 0.6.3：导出后 EXIF 拍摄时间、GPS、TIFF 机身信息、DPI 保留，Orientation 为 1。
 - 0.6.3：App 内对 16-bit 图旋转并导出 TIFF，读回仍为 16-bit。
+- 0.7.0：21 个单元测试通过（含磁盘缓存读写/清理、锚点默认值与 UserDefaults）。
+- 0.7.0：打开含 5 张图的文件夹并进入网格，磁盘缓存目录生成 5 个缩略图文件（约 20 KB）。
 
 ## 尚未执行
 

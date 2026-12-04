@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
+    @AppStorage(ZoomSettings.pinchAnchorKey) private var pinchAnchor: PinchAnchorMode = ZoomSettings.defaultPinchAnchor
 
     var body: some View {
         ZStack {
@@ -178,7 +179,8 @@ struct ContentView: View {
         ImageCanvasView(
             image: model.displayImage,
             imageID: model.currentItem.map { "\($0.id)#\(model.editRevision)" },
-            zoomScale: $model.zoomScale
+            zoomScale: $model.zoomScale,
+            zoomAnchor: pinchAnchor == .pointer ? .pointer : .center
         )
         .background(Color.black)
         .ignoresSafeArea()

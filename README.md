@@ -1,6 +1,6 @@
 # 图阅（TuYue）原生 macOS 项目
 
-**当前版本：** 原生开发版 0.6.3  
+**当前版本：** 原生开发版 0.7.0  
 **技术栈：** Swift、SwiftUI、AppKit、ImageIO  
 **最低系统：** macOS 15.0  
 **产品基线：** 以 V0.6 交互原型为准
@@ -31,6 +31,8 @@
 - **导出（0.5）：** 另存为 PNG / JPEG / HEIC / TIFF，默认保存到原图所在目录，禁止覆盖原文件。
 - **色彩与元数据（0.6.3）：** 16-bit 与 Display P3 尽量保留；CMYK/灰度安全转换到 RGB；导出保留 EXIF/GPS/TIFF/DPI/ICC，并将方向归一化为 1。
 - **测试（0.6.3）：** 新增 `TuYueTests`，覆盖色彩管线、导出元数据、裁剪、平移边界与缓存键；`./test.sh` 一键执行。
+- **缩略图磁盘缓存（0.7）：** 网格/胶片条优先读磁盘缩略图；按 URL + 修改时间 + 尺寸生成键，PNG 原子写入，512 MB 上限并按修改时间清理。
+- **捏合锚点（0.7）：** 设置中可选「窗口中心 / 鼠标指针」，默认窗口中心；比较模式仍始终跟随指针。
 - **窗口行为（0.6）：** 可在设置中开启/关闭「按 Esc 关闭窗口」和「关闭窗口时退出图阅」；后者开启时关闭窗口会同步移除 Dock 图标。全屏时 Esc 先退出全屏；裁剪层内 Esc 或「取消」会先确认是否放弃裁剪；网格搜索框有内容时 Esc 也能关闭窗口。
 - **渐进式加载（0.2）：** 先按窗口像素尺寸解码预览图，放大到 100% 以上再在后台解码原图。
 - **内存缓存（0.2）：** `NSCache` 按 URL + 目标尺寸 + 修改时间缓存，上限 256 MB；切图时释放上一张原图缓存。
@@ -105,7 +107,8 @@ TuYue/
 │   └── Services/
 │       ├── ImageLibrary.swift
 │       ├── ImageDecoder.swift
-│       └── ImageCache.swift
+│       ├── ImageCache.swift
+│       └── ThumbnailDiskCache.swift
 ├── Views/
 │   ├── ContentView.swift
 │   ├── ImageCanvasView.swift
@@ -130,7 +133,9 @@ TuYueTests/
 ├── ImageEditorTests.swift
 ├── ImageDecoderTests.swift
 ├── ViewportMathTests.swift
-└── UndoStackTests.swift
+├── UndoStackTests.swift
+├── ThumbnailDiskCacheTests.swift
+└── ZoomSettingsTests.swift
 
 Benchmarks/
 └── main.swift          # 性能基准命令行工具（独立 target）
@@ -149,10 +154,10 @@ benchmark.sh            # 构建并运行性能基准
 
 ## 当前限制（如实标注）
 
-- 这是 0.6.3 原生开发版，不是已签名/公证的 `.app` 安装包。
+- 这是 0.7.0 原生开发版，不是已签名/公证的 `.app` 安装包。
 - 已在 macOS 26.6.2 / Xcode 27.2 / Swift 6.4.2 上通过 `xcodebuild` 编译并实际启动；浏览、网格、双图比较三种模式已用测试图片验证。真实触控板双指捏合、双指滚动和三指系统拖移仍未在 MacBook 触控板上逐项验收，请按 `docs/MAC_ACCEPTANCE_CHECKLIST.md` 完成。
 - 图片主画布采用预览优先：首次按窗口像素尺寸解码（最长边不超过 4096），放大到 100% 以上才在后台解码原图；解码失败会回退到预览。50MP JPEG 打开时进程常驻内存约 140 MB，放大后峰值约 470 MB，切图后会释放上一张原图。
-- 网格缩略图已接入内存缓存；磁盘缓存尚未实现，冷启动后首次滚动仍需重新解码。
+- 网格/胶片条缩略图使用内存 + 磁盘二级缓存（`~/Library/Caches/com.example.TuYue/Thumbnails`，上限 512 MB）；首次冷启动仍需解码原图。
 - 比较模式的两侧始终以画面中心对齐；对于构图不同的图片，同步平移只能保证相同的像素位移，不能保证相同的内容区域。
 - 批量处理、颜色/亮度调整、编辑历史尚未实现；文件移动到其他文件夹也未实现。
 - 当前未启用 App Sandbox。若后续上架 Mac App Store，需要增加安全作用域书签、沙盒文件授权和相关测试。

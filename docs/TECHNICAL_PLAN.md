@@ -95,6 +95,10 @@
 
 复制路径、复制图片、Finder 定位、移入废纸篓、撤销移动/删除。实现方式：`FileActions` 封装粘贴板、Finder 与 Trash API；`AppModel` 维护废纸篓操作栈和浮层反馈，撤销时把文件移回原路径。
 
+### Native 0.7.0（已完成，2026-12-04）
+
+缩略图磁盘缓存与浏览锚点：`ThumbnailDiskCache` actor 以 URL+mtime+尺寸为键缓存 PNG，原子写入并按容量清理；`ThumbnailView` 走 `thumbnailAsync` 二级缓存。`PinchAnchorMode` 增加窗口中心/鼠标指针设置，浏览画布读取 UserDefaults，比较模式固定指针。新增缓存与设置测试。
+
 ### Native 0.6.3（已完成，2026-12-04）
 
 图像管线与测试：`ImageEditor` 按源图位深/色彩空间创建 context，RGB 保留 ICC 与 16-bit，CMYK/灰度回退到 RGB；导出复制 EXIF/GPS/TIFF/DPI 并归一化方向；`ImageDecoder` 记录原图 cache key，切图淘汰不再主线程读文件头；新增 `TuYueTests` target 和 `test.sh`，覆盖色彩、元数据、裁剪、平移边界与缓存键。

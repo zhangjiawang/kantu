@@ -21,7 +21,7 @@ struct ThumbnailView: View {
         }
         .task(id: url) {
             image = nil
-            let decoded = await ImageDecoder.decodeAsync(
+            let decoded = await ImageDecoder.thumbnailAsync(
                 at: url,
                 maxPixelSize: maxPixelSize,
                 priority: .utility

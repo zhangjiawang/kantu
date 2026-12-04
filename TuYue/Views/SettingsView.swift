@@ -4,6 +4,9 @@ struct SettingsView: View {
     @AppStorage(ZoomSettings.maxZoomPercentKey)
     private var maxZoomPercent = ZoomSettings.defaultMaxZoomPercent
 
+    @AppStorage(ZoomSettings.pinchAnchorKey)
+    private var pinchAnchor: PinchAnchorMode = ZoomSettings.defaultPinchAnchor
+
     @AppStorage(WindowBehaviorSettings.escapeClosesWindowKey)
     private var escapeClosesWindow = WindowBehaviorSettings.defaultEscapeClosesWindow
 
@@ -14,6 +17,13 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle("不限制最大缩放", isOn: unlimitedBinding)
+
+                Picker("捏合缩放锚点", selection: $pinchAnchor) {
+                    ForEach(PinchAnchorMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
 
                 if maxZoomPercent > 0 {
                     HStack {
@@ -32,11 +42,14 @@ struct SettingsView: View {
             } header: {
                 Text("缩放")
             } footer: {
-                Text(
-                    maxZoomPercent > 0
-                        ? "浏览和比较模式最高放大到 \(maxZoomPercent)%。"
-                        : "不限制放大上限；缩放只改变显示比例，不会增加图片的内存占用。"
-                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(
+                        maxZoomPercent > 0
+                            ? "浏览和比较模式最高放大到 \(maxZoomPercent)%。"
+                            : "不限制放大上限；缩放只改变显示比例，不会增加图片的内存占用。"
+                    )
+                    Text("锚点设置只影响浏览模式；比较模式始终跟随鼠标指针。")
+                }
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
@@ -53,7 +66,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 380, height: 360)
+        .frame(width: 380, height: 410)
         .onAppear {
             ZoomSettings.registerDefaults()
             WindowBehaviorSettings.registerDefaults()
