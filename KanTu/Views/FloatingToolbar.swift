@@ -1,7 +1,10 @@
+import AppKit
 import SwiftUI
 
 struct FloatingToolbar: View {
     @ObservedObject var model: AppModel
+    @State private var editorMenuActions = ToolbarMenuActionBox()
+    @State private var sortMenuActions = ToolbarMenuActionBox()
 
     var body: some View {
         HStack(spacing: 8) {
@@ -22,6 +25,7 @@ struct FloatingToolbar: View {
                             .font(.system(size: 12, weight: model.mode == mode ? .semibold : .medium))
                             .padding(.horizontal, 12)
                             .frame(height: 34)
+                            .contentShape(Rectangle())
                             .background {
                                 if model.mode == mode {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -34,7 +38,9 @@ struct FloatingToolbar: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                     .foregroundStyle(model.mode == mode ? .white : .white.opacity(0.78))
+                    .toolbarHoverShine(cornerRadius: 10)
                 }
             }
             .padding(3)
@@ -81,8 +87,10 @@ struct FloatingToolbar: View {
                 .foregroundStyle(.white.opacity(0.88))
                 .frame(minWidth: 62)
                 .frame(height: 32)
+                .contentShape(Rectangle())
                 .buttonStyle(.plain)
                 .help("适合窗口")
+                .toolbarHoverShine(cornerRadius: 8)
             toolbarButton("plus.magnifyingglass", help: "放大") { model.zoomIn() }
             Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
             toolbarButton("rotate.left", help: "逆时针旋转 (⌥⌘R)") { model.rotateCounterClockwise() }
@@ -98,6 +106,7 @@ struct FloatingToolbar: View {
             .buttonStyle(.plain)
             .foregroundStyle(Color.white.opacity(0.84))
             .help("垂直翻转 (⇧⌘V)")
+            .toolbarHoverShine(cornerRadius: 9)
             editorMenu
             toolbarButton("arrow.up.left.and.arrow.down.right", help: "全屏") { model.toggleFullscreen() }
         }
@@ -124,48 +133,116 @@ struct FloatingToolbar: View {
         .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.12), lineWidth: 1) }
 
-        Menu {
-            ForEach(ImageSortOrder.allCases) { order in
-                Button(order.title) { model.sortOrder = order }
-            }
+        Button {
+            showSortMenu()
         } label: {
-            Label("\(model.sortOrder.title)", systemImage: "arrow.up.arrow.down")
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            HStack(spacing: 6) {
+                Label("\(model.sortOrder.title)", systemImage: "arrow.up.arrow.down")
+                    .font(.system(size: 11, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .opacity(0.7)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .foregroundStyle(.white.opacity(0.82))
+        .help("排序")
+        .toolbarHoverShine(cornerRadius: 9)
     }
 
     private var editorMenu: some View {
-        Menu {
-            Button("顺时针旋转") { model.rotateClockwise() }
-            Button("逆时针旋转") { model.rotateCounterClockwise() }
-            Divider()
-            Button("水平翻转") { model.flipHorizontally() }
-            Button("垂直翻转") { model.flipVertically() }
-            Divider()
-            Button("裁剪…") { model.beginCrop() }
-            Button("重置编辑") { model.resetEdits() }
-                .disabled(!model.hasEdits)
-            Divider()
-            Menu("导出") {
-                Button("PNG…") { model.saveEdited(as: .png) }
-                Button("JPEG…") { model.saveEdited(as: .jpeg) }
-                Button("HEIC…") { model.saveEdited(as: .heic) }
-                Button("TIFF…") { model.saveEdited(as: .tiff) }
-            }
+        Button {
+            showEditorMenu()
         } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: 34, height: 34)
-                .contentShape(RoundedRectangle(cornerRadius: 9))
+            HStack(spacing: 4) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .opacity(0.7)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 34)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .menuStyle(.borderlessButton)
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
         .foregroundStyle(.white.opacity(0.84))
         .help("编辑与导出")
+        .toolbarHoverShine(cornerRadius: 9)
+    }
+
+    private func showSortMenu() {
+        let box = sortMenuActions
+        box.removeAll()
+        let menu = NSMenu(title: "排序")
+        menu.autoenablesItems = false
+        for order in ImageSortOrder.allCases {
+            let item = makeMenuItem(order.title, box: box) {
+                model.sortOrder = order
+            }
+            item.state = model.sortOrder == order ? .on : .off
+            menu.addItem(item)
+        }
+        present(menu)
+    }
+
+    private func showEditorMenu() {
+        let box = editorMenuActions
+        box.removeAll()
+        let menu = NSMenu(title: "编辑与导出")
+        menu.autoenablesItems = false
+
+        menu.addItem(makeMenuItem("顺时针旋转", box: box) { model.rotateClockwise() })
+        menu.addItem(makeMenuItem("逆时针旋转", box: box) { model.rotateCounterClockwise() })
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("水平翻转", box: box) { model.flipHorizontally() })
+        menu.addItem(makeMenuItem("垂直翻转", box: box) { model.flipVertically() })
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("裁剪…", box: box) { model.beginCrop() })
+        menu.addItem(makeMenuItem("重置编辑", box: box, enabled: model.hasEdits) { model.resetEdits() })
+        menu.addItem(.separator())
+
+        let exportMenu = NSMenu(title: "导出")
+        exportMenu.autoenablesItems = false
+        exportMenu.addItem(makeMenuItem("PNG…", box: box) { model.saveEdited(as: .png) })
+        exportMenu.addItem(makeMenuItem("JPEG…", box: box) { model.saveEdited(as: .jpeg) })
+        exportMenu.addItem(makeMenuItem("HEIC…", box: box) { model.saveEdited(as: .heic) })
+        exportMenu.addItem(makeMenuItem("TIFF…", box: box) { model.saveEdited(as: .tiff) })
+        let exportItem = NSMenuItem(title: "导出", action: nil, keyEquivalent: "")
+        exportItem.submenu = exportMenu
+        menu.addItem(exportItem)
+
+        present(menu)
+    }
+
+    private func makeMenuItem(
+        _ title: String,
+        box: ToolbarMenuActionBox,
+        enabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(ToolbarMenuActionBox.fire(_:)), keyEquivalent: "")
+        item.target = box
+        item.tag = box.append(action)
+        item.isEnabled = enabled
+        return item
+    }
+
+    private func present(_ menu: NSMenu) {
+        guard
+            let window = NSApp.keyWindow ?? NSApp.mainWindow,
+            let view = window.contentView
+        else { return }
+        let screenPoint = NSEvent.mouseLocation
+        let windowPoint = window.convertPoint(fromScreen: screenPoint)
+        let localPoint = view.convert(windowPoint, from: nil)
+        menu.popUp(positioning: nil, at: localPoint, in: view)
     }
 
     @ViewBuilder
@@ -190,12 +267,14 @@ struct FloatingToolbar: View {
             .foregroundStyle(.white.opacity(0.88))
             .frame(minWidth: 40)
             .frame(height: 32)
+            .contentShape(Rectangle())
             .background(
                 isCompareActualSize ? Color.white.opacity(0.16) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 9)
             )
             .buttonStyle(.plain)
             .help(isCompareActualSize ? "回到适合窗口" : "一个图片像素对应一个屏幕点")
+            .toolbarHoverShine(cornerRadius: 9)
 
         toolbarButton("arrow.left.arrow.right", help: "交换 A/B") { model.swapCompareSides() }
 
@@ -248,5 +327,25 @@ struct FloatingToolbar: View {
         .disabled(disabled)
         .opacity(disabled ? 0.35 : 1)
         .help(help)
+        .toolbarHoverShine(cornerRadius: 9, enabled: !disabled)
+    }
+}
+
+private final class ToolbarMenuActionBox: NSObject {
+    private var actions: [() -> Void] = []
+
+    @discardableResult
+    func append(_ action: @escaping () -> Void) -> Int {
+        actions.append(action)
+        return actions.count - 1
+    }
+
+    func removeAll() {
+        actions.removeAll()
+    }
+
+    @objc func fire(_ sender: NSMenuItem) {
+        guard actions.indices.contains(sender.tag) else { return }
+        actions[sender.tag]()
     }
 }

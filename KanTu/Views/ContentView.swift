@@ -7,7 +7,11 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            WindowGlassBackground()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            LiquidGlassTint()
+                .ignoresSafeArea()
 
             switch model.mode {
             case .browse:
@@ -197,7 +201,7 @@ struct ContentView: View {
                 self.model.detachAnimationView(view)
             }
         )
-        .background(Color.black)
+        .background(Color.clear)
         .ignoresSafeArea()
         .contextMenu {
             if let item = model.currentItem {

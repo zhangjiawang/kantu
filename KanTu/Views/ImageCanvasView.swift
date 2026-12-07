@@ -222,7 +222,8 @@ final class InteractiveImageNSView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.isOpaque = false
     }
 
     required init?(coder: NSCoder) {
@@ -306,8 +307,8 @@ final class InteractiveImageNSView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        NSColor.black.setFill()
-        dirtyRect.fill()
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.clear(dirtyRect)
         guard let image else { return }
 
         let sourceSize = pixelSize ?? CGSize(width: image.width, height: image.height)
@@ -324,7 +325,6 @@ final class InteractiveImageNSView: NSView {
             height: drawSize.height
         )
 
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         context.interpolationQuality = .high
 

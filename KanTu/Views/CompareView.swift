@@ -42,7 +42,7 @@ struct CompareView: View {
         .padding(.horizontal, 22)
         .padding(.top, 94)
         .padding(.bottom, 20)
-        .background(Color(red: 0.025, green: 0.035, blue: 0.04))
+        .background(Color.clear)
     }
 
     @ViewBuilder
@@ -113,7 +113,7 @@ struct CompareView: View {
             .zIndex(1)
 
             ZStack {
-                Color(red: 0.055, green: 0.067, blue: 0.072)
+                Color.black.opacity(0.18)
                 if let item {
                     CompareImageCanvas(
                         item: item,
@@ -152,7 +152,7 @@ struct CompareView: View {
             }
             .zIndex(1)
         }
-        .background(Color(red: 0.07, green: 0.082, blue: 0.09))
+        .background(Color.black.opacity(0.20))
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }

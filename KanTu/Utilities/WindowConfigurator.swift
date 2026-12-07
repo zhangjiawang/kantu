@@ -25,9 +25,11 @@ struct WindowConfigurator: NSViewRepresentable {
         // 图片区域不再承担平移手势，拖动背景（含系统三指拖移）时移动整个窗口。
         // 裁剪模式下关闭背景拖动，避免拖动裁剪框时把窗口拖走。
         window.isMovableByWindowBackground = allowsBackgroundDrag
-        window.backgroundColor = .black
-        window.isOpaque = true
+        window.backgroundColor = .clear
+        window.isOpaque = false
         window.hasShadow = true
+        window.contentView?.wantsLayer = true
+        window.contentView?.layer?.backgroundColor = NSColor.clear.cgColor
         window.minSize = NSSize(width: minimumWidth, height: 500)
         if let contentWidth = window.contentView?.bounds.width, contentWidth < minimumWidth {
             var frame = window.frame

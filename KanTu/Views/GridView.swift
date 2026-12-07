@@ -26,14 +26,7 @@ struct GridView: View {
             .padding(.top, 104)
             .padding(.bottom, 36)
         }
-        .background(
-            RadialGradient(
-                colors: [Color(red: 0.105, green: 0.14, blue: 0.14), Color(red: 0.035, green: 0.047, blue: 0.05)],
-                center: .top,
-                startRadius: 40,
-                endRadius: 900
-            )
-        )
+        .background(Color.black.opacity(0.10))
     }
 }
 

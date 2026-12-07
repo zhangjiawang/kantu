@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FH20000000000000000000001 /* ToolbarHoverShine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FH10000000000000000000001 /* ToolbarHoverShine.swift */; };
+		FG20000000000000000000001 /* WindowGlassBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = FG10000000000000000000001 /* WindowGlassBackground.swift */; };
 		EE20000000000000000000001 /* DefaultAppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE10000000000000000000001 /* DefaultAppSettings.swift */; };
 		AA20000000000000000000001 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6522B9237D5859F4BACB676D /* InspectorView.swift */; };
 		A20000000000000000000001 /* ImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* ImageCache.swift */; };
@@ -50,6 +52,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		FH10000000000000000000001 /* ToolbarHoverShine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarHoverShine.swift; sourceTree = "<group>"; };
+		FG10000000000000000000001 /* WindowGlassBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowGlassBackground.swift; sourceTree = "<group>"; };
 		EE10000000000000000000001 /* DefaultAppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultAppSettings.swift; sourceTree = "<group>"; };
 		A10000000000000000000001 /* ImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCache.swift; sourceTree = "<group>"; };
 		0448A6CEC5065345A9AF854F /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -193,6 +197,8 @@
 				H10000000000000000000010,
 				H10000000000000000000011,
 				EE10000000000000000000001,
+				FH10000000000000000000001,
+				FG10000000000000000000001,
 			);
 			path = Utilities;
 			sourceTree = "<group>";
@@ -322,6 +328,8 @@
 				K20000000000000000000001,
 				K20000000000000000000002,
 				EE20000000000000000000001,
+				FH20000000000000000000001,
+				FG20000000000000000000001,
 				AB20000000000000000000001 /* AnimationDecoder.swift in Sources */,
 				AB20000000000000000000002 /* AnimationFrameCache.swift in Sources */,
 				AB20000000000000000000003 /* AnimationPlayer.swift in Sources */,
@@ -389,7 +397,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KanTu/Info.plist;
@@ -411,7 +419,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KanTu/Info.plist;
