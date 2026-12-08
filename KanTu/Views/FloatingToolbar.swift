@@ -10,8 +10,9 @@ struct FloatingToolbar: View {
         HStack(spacing: 8) {
             HStack(spacing: 3) {
                 toolbarButton("chevron.left", help: "上一张", disabled: model.images.isEmpty) { model.previousImage() }
+                toolbarButton("chevron.right", help: "下一张", disabled: model.images.isEmpty) { model.nextImage() }
                 toolbarButton("folder", help: "打开文件夹") { model.openFolderPanel() }
-                toolbarButton("plus.rectangle.on.folder", help: "打开图片") { model.openImagePanel() }
+                toolbarButton("photo.badge.plus", help: "打开图片") { model.openImagePanel() }
             }
 
             Divider().frame(height: 26).overlay(Color.white.opacity(0.14))
@@ -40,6 +41,8 @@ struct FloatingToolbar: View {
                     .buttonStyle(.plain)
                     .contentShape(Rectangle())
                     .foregroundStyle(model.mode == mode ? .white : .white.opacity(0.78))
+                    .accessibilityLabel(mode.title)
+                    .accessibilityAddTraits(model.mode == mode ? AccessibilityTraits.isSelected : [])
                     .toolbarHoverShine(cornerRadius: 10)
                 }
             }
@@ -90,24 +93,15 @@ struct FloatingToolbar: View {
                 .contentShape(Rectangle())
                 .buttonStyle(.plain)
                 .help("适合窗口")
+                .accessibilityLabel("缩放比例：\(model.zoomText)")
+                .accessibilityHint("单击适合窗口")
                 .toolbarHoverShine(cornerRadius: 8)
             toolbarButton("plus.magnifyingglass", help: "放大") { model.zoomIn() }
             Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
-            toolbarButton("rotate.left", help: "逆时针旋转 (⌥⌘R)") { model.rotateCounterClockwise() }
-            toolbarButton("rotate.right", help: "顺时针旋转 (⌘R)") { model.rotateClockwise() }
-            toolbarButton("flip.horizontal", help: "水平翻转 (⇧⌘H)") { model.flipHorizontally() }
-            Button { model.flipVertically() } label: {
-                Image(systemName: "flip.horizontal")
-                    .rotationEffect(.degrees(90))
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 34, height: 34)
-                    .contentShape(RoundedRectangle(cornerRadius: 9))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.white.opacity(0.84))
-            .help("垂直翻转 (⇧⌘V)")
-            .toolbarHoverShine(cornerRadius: 9)
+            rotateButton
+            flipButton
             editorMenu
+            Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
             toolbarButton("arrow.up.left.and.arrow.down.right", help: "全屏") { model.toggleFullscreen() }
         }
     }
@@ -152,7 +146,61 @@ struct FloatingToolbar: View {
         .contentShape(Rectangle())
         .foregroundStyle(.white.opacity(0.82))
         .help("排序")
+        .accessibilityLabel("排序")
+        .accessibilityHint("打开排序菜单")
         .toolbarHoverShine(cornerRadius: 9)
+    }
+
+    /// 单个旋转按钮：单击顺时针，按住 ⌥ 单击逆时针，右键菜单可显式选择方向。
+    private var rotateButton: some View {
+        Button {
+            if NSEvent.modifierFlags.contains(.option) {
+                model.rotateCounterClockwise()
+            } else {
+                model.rotateClockwise()
+            }
+        } label: {
+            Image(systemName: "rotate.right")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 34, height: 34)
+                .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.white.opacity(0.84))
+        .help("顺时针旋转 (⌘R)；按住 ⌥ 为逆时针 (⌥⌘R)")
+        .accessibilityLabel("旋转")
+        .accessibilityHint("单击顺时针旋转；按住 Option 单击逆时针旋转")
+        .toolbarHoverShine(cornerRadius: 9)
+        .contextMenu {
+            Button("顺时针旋转 (⌘R)") { model.rotateClockwise() }
+            Button("逆时针旋转 (⌥⌘R)") { model.rotateCounterClockwise() }
+        }
+    }
+
+    /// 单个翻转按钮：单击水平翻转，按住 ⌥ 单击垂直翻转，右键菜单可显式选择方向。
+    private var flipButton: some View {
+        Button {
+            if NSEvent.modifierFlags.contains(.option) {
+                model.flipVertically()
+            } else {
+                model.flipHorizontally()
+            }
+        } label: {
+            Image(systemName: "flip.horizontal")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 34, height: 34)
+                .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.white.opacity(0.84))
+        .help("水平翻转 (⇧⌘H)；按住 ⌥ 为垂直翻转 (⇧⌘V)")
+        .accessibilityLabel("翻转")
+        .accessibilityHint("单击水平翻转；按住 Option 单击垂直翻转")
+        .toolbarHoverShine(cornerRadius: 9)
+        .contextMenu {
+            Button("水平翻转 (⇧⌘H)") { model.flipHorizontally() }
+            Button("垂直翻转 (⇧⌘V)") { model.flipVertically() }
+        }
     }
 
     private var editorMenu: some View {
@@ -160,7 +208,7 @@ struct FloatingToolbar: View {
             showEditorMenu()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "ellipsis.circle")
                     .font(.system(size: 14, weight: .medium))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
@@ -174,6 +222,8 @@ struct FloatingToolbar: View {
         .contentShape(Rectangle())
         .foregroundStyle(.white.opacity(0.84))
         .help("编辑与导出")
+        .accessibilityLabel("编辑与导出")
+        .accessibilityHint("打开裁剪、重置与导出菜单")
         .toolbarHoverShine(cornerRadius: 9)
     }
 
@@ -198,12 +248,6 @@ struct FloatingToolbar: View {
         let menu = NSMenu(title: "编辑与导出")
         menu.autoenablesItems = false
 
-        menu.addItem(makeMenuItem("顺时针旋转", box: box) { model.rotateClockwise() })
-        menu.addItem(makeMenuItem("逆时针旋转", box: box) { model.rotateCounterClockwise() })
-        menu.addItem(.separator())
-        menu.addItem(makeMenuItem("水平翻转", box: box) { model.flipHorizontally() })
-        menu.addItem(makeMenuItem("垂直翻转", box: box) { model.flipVertically() })
-        menu.addItem(.separator())
         menu.addItem(makeMenuItem("裁剪…", box: box) { model.beginCrop() })
         menu.addItem(makeMenuItem("重置编辑", box: box, enabled: model.hasEdits) { model.resetEdits() })
         menu.addItem(.separator())
@@ -274,6 +318,8 @@ struct FloatingToolbar: View {
             )
             .buttonStyle(.plain)
             .help(isCompareActualSize ? "回到适合窗口" : "一个图片像素对应一个屏幕点")
+            .accessibilityLabel(isCompareActualSize ? "适合窗口" : "一比一像素")
+            .accessibilityHint("切换比较视图的缩放方式")
             .toolbarHoverShine(cornerRadius: 9)
 
         toolbarButton("arrow.left.arrow.right", help: "交换 A/B") { model.swapCompareSides() }
@@ -327,6 +373,7 @@ struct FloatingToolbar: View {
         .disabled(disabled)
         .opacity(disabled ? 0.35 : 1)
         .help(help)
+        .accessibilityLabel(help)
         .toolbarHoverShine(cornerRadius: 9, enabled: !disabled)
     }
 }

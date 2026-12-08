@@ -180,9 +180,11 @@ final class AppModel: ObservableObject {
     }
 
     /// 工具栏宽度 + 左右各 10pt 的窗口最小宽度。
+    /// 允许回落（如从网格切回浏览、动图播放按钮消失），用滞回阈值避免布局抖动。
     func reportToolbarWidth(_ width: CGFloat) {
         let needed = ceil(width) + 20
-        if needed > minimumWindowWidth {
+        let hysteresis: CGFloat = 8
+        if needed > minimumWindowWidth || needed < minimumWindowWidth - hysteresis {
             minimumWindowWidth = needed
         }
     }
