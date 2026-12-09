@@ -70,7 +70,7 @@ struct InspectorView: View {
         .frame(maxHeight: 720)
         .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
         .floatingGlass(cornerRadius: 17)
-        .toolbarHoverShine(cornerRadius: 17, glowDiameter: 220)
+        .edgeSpotlight(cornerRadius: 17)
         .task(id: model.currentItem?.id) {
             guard let image = model.displayImage else {
                 histogram = nil

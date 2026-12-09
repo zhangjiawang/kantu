@@ -56,6 +56,6 @@ struct FilmstripView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: 900, maxHeight: 94)
         .floatingGlass(cornerRadius: 16)
-        .toolbarHoverShine(cornerRadius: 16, glowDiameter: 200)
+        .edgeSpotlight(cornerRadius: 16)
     }
 }

@@ -33,6 +33,7 @@
 		SL2000000000000000000001 /* SlideshowSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = SL1000000000000000000001 /* SlideshowSettings.swift */; };
 		CS2000000000000000000001 /* ColorSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = CS1000000000000000000001 /* ColorSampler.swift */; };
 		HG2000000000000000000001 /* ImageHistogram.swift in Sources */ = {isa = PBXBuildFile; fileRef = HG1000000000000000000001 /* ImageHistogram.swift */; };
+		ES2000000000000000000001 /* EdgeSpotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = ES1000000000000000000001 /* EdgeSpotlight.swift */; };
 		C20000000000000000000002 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000002 /* SettingsView.swift */; };
 		C94DF87F30415C8BB26E8E56 /* ImageCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88461EF301E95E6C8AF53E27 /* ImageCanvasView.swift */; };
 		CF0A33C91E2E5E798C68ADF4 /* FilmstripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EB2259193C257399D905160 /* FilmstripView.swift */; };
@@ -81,6 +82,7 @@
 		SL1000000000000000000001 /* SlideshowSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlideshowSettings.swift; sourceTree = "<group>"; };
 		CS1000000000000000000001 /* ColorSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorSampler.swift; sourceTree = "<group>"; };
 		HG1000000000000000000001 /* ImageHistogram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageHistogram.swift; sourceTree = "<group>"; };
+		ES1000000000000000000001 /* EdgeSpotlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeSpotlight.swift; sourceTree = "<group>"; };
 		C10000000000000000000002 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		C744C340B2B95A22B0C25DA8 /* ImageLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLibrary.swift; sourceTree = "<group>"; };
 		D10000000000000000000001 /* FileActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileActions.swift; sourceTree = "<group>"; };
@@ -200,6 +202,7 @@
 				SL1000000000000000000001 /* SlideshowSettings.swift */,
 				CS1000000000000000000001 /* ColorSampler.swift */,
 				HG1000000000000000000001 /* ImageHistogram.swift */,
+				ES1000000000000000000001 /* EdgeSpotlight.swift */,
 				G10000000000000000000001,
 				K10000000000000000000001,
 				K10000000000000000000002,
@@ -324,6 +327,7 @@
 				SL2000000000000000000001 /* SlideshowSettings.swift in Sources */,
 				CS2000000000000000000001 /* ColorSampler.swift in Sources */,
 				HG2000000000000000000001 /* ImageHistogram.swift in Sources */,
+				ES2000000000000000000001 /* EdgeSpotlight.swift in Sources */,
 				C20000000000000000000002 /* SettingsView.swift in Sources */,
 				AA20000000000000000000001 /* InspectorView.swift in Sources */,
 				D20000000000000000000001 /* FileActions.swift in Sources */,
