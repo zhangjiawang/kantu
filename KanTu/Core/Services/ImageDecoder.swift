@@ -11,6 +11,12 @@ struct ImageMetadata {
     let colorSpace: String
     let creationDate: String
     let camera: String
+    let lens: String
+    let exposure: String
+    let aperture: String
+    let iso: String
+    let focalLength: String
+    let gps: String
 
     static let empty = ImageMetadata(
         pixelWidth: 0,
@@ -18,7 +24,13 @@ struct ImageMetadata {
         format: "—",
         colorSpace: "—",
         creationDate: "—",
-        camera: "—"
+        camera: "—",
+        lens: "—",
+        exposure: "—",
+        aperture: "—",
+        iso: "—",
+        focalLength: "—",
+        gps: "—"
     )
 }
 
@@ -318,13 +330,62 @@ enum ImageDecoder {
         let model = tiff?[kCGImagePropertyTIFFModel] as? String ?? ""
         let camera = [make, model].filter { !$0.isEmpty }.joined(separator: " ")
 
+        let lens = Self.formatLens(exif)
+        let exposure = Self.formatExposure(exif)
+        let aperture = Self.formatAperture(exif)
+        let iso = Self.formatISO(exif)
+        let focalLength = Self.formatFocalLength(exif)
+        let gps = Self.formatGPS(properties[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+
         return ImageMetadata(
             pixelWidth: width,
             pixelHeight: height,
             format: UTType(type)?.localizedDescription ?? url.pathExtension.uppercased(),
             colorSpace: colorSpace,
             creationDate: date,
-            camera: camera.isEmpty ? "—" : camera
+            camera: camera.isEmpty ? "—" : camera,
+            lens: lens,
+            exposure: exposure,
+            aperture: aperture,
+            iso: iso,
+            focalLength: focalLength,
+            gps: gps
         )
+    }
+
+    private static func formatLens(_ exif: [CFString: Any]?) -> String {
+        let lens = (exif?[kCGImagePropertyExifLensModel] as? String) ?? ""
+        return lens.isEmpty ? "—" : lens
+    }
+
+    private static func formatExposure(_ exif: [CFString: Any]?) -> String {
+        guard let value = (exif?[kCGImagePropertyExifExposureTime] as? NSNumber)?.doubleValue, value > 0 else { return "—" }
+        if value >= 1 { return "\(String(format: "%.1f", value)) s" }
+        return "1/\(Int((1 / value).rounded())) s"
+    }
+
+    private static func formatAperture(_ exif: [CFString: Any]?) -> String {
+        guard let value = (exif?[kCGImagePropertyExifFNumber] as? NSNumber)?.doubleValue, value > 0 else { return "—" }
+        return "f/\(String(format: "%.1f", value))"
+    }
+
+    private static func formatISO(_ exif: [CFString: Any]?) -> String {
+        guard let value = exif?[kCGImagePropertyExifISOSpeedRatings] as? [NSNumber], let first = value.first else { return "—" }
+        return "ISO \(first.intValue)"
+    }
+
+    private static func formatFocalLength(_ exif: [CFString: Any]?) -> String {
+        guard let value = (exif?[kCGImagePropertyExifFocalLength] as? NSNumber)?.doubleValue, value > 0 else { return "—" }
+        return "\(String(format: "%.0f", value)) mm"
+    }
+
+    private static func formatGPS(_ gps: [CFString: Any]?) -> String {
+        guard let gps,
+              let lat = gps[kCGImagePropertyGPSLatitude] as? NSNumber,
+              let latRef = gps[kCGImagePropertyGPSLatitudeRef] as? String,
+              let lon = gps[kCGImagePropertyGPSLongitude] as? NSNumber,
+              let lonRef = gps[kCGImagePropertyGPSLongitudeRef] as? String
+        else { return "—" }
+        return String(format: "%.5f° %@, %.5f° %@", lat.doubleValue, latRef, lon.doubleValue, lonRef)
     }
 }

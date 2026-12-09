@@ -34,6 +34,16 @@ final class AppModel: ObservableObject {
     /// 当前编辑结果是否已经成功导出；导出后不再重复提示未保存。
     private var editWasExported = false
     @Published private(set) var editRevision = 0
+    /// 编辑撤销/重做栈。仅在浏览模式、同一张图内有效，切图时清空。
+    private struct EditSnapshot {
+        let state: ImageEditState
+        let baseImage: CGImage?
+        let segments: [ImageEditState]
+    }
+    private var editUndoStack: [EditSnapshot] = []
+    private var editRedoStack: [EditSnapshot] = []
+    @Published private(set) var canUndoEdits = false
+    @Published private(set) var canRedoEdits = false
     @Published private(set) var isCropping = false
     @Published private(set) var cropSourceImage: CGImage?
     @Published private(set) var cropInitialRect = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -108,6 +118,9 @@ final class AppModel: ObservableObject {
     private var compareRightScope: URL?
     private var currentFolderURL: URL?
     private var toastTask: Task<Void, Never>?
+    private var slideshowTask: Task<Void, Never>?
+    @Published private(set) var isSlideshowPlaying = false
+    @Published private(set) var sampledColor: SampledColor?
     private var trashOperations = UndoStack<TrashOperation>()
     @Published private(set) var minimumWindowWidth: CGFloat = 0
     @Published private(set) var roiImage: CGImage?
@@ -128,6 +141,7 @@ final class AppModel: ObservableObject {
         ZoomSettings.registerDefaults()
         WindowBehaviorSettings.registerDefaults()
         LargeImageSettings.registerDefaults()
+        SlideshowSettings.registerDefaults()
         lastLargeImageMode = LargeImageSettings.mode
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
@@ -359,7 +373,10 @@ final class AppModel: ObservableObject {
 
     func selectImage(at index: Int) {
         guard images.indices.contains(index) else { return }
-        if index != currentIndex, !confirmDiscardEdits(action: "切换图片") { return }
+        if index != currentIndex {
+            stopSlideshowForManualNavigation()
+            if !confirmDiscardEdits(action: "切换图片") { return }
+        }
         resetEditStateForNewImage()
         currentIndex = index
         zoomScale = 1
@@ -389,7 +406,21 @@ final class AppModel: ObservableObject {
         selectImage(at: (currentIndex - 1 + images.count) % images.count)
     }
 
+    /// 以指定图片为 A 侧进入比较模式（右键菜单入口）。
+    func startCompare(with item: ImageItem) {
+        guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
+        compareLeftExternal = nil
+        compareLeftIndex = index
+        if compareRightExternal == nil,
+           images.count > 1,
+           !images.indices.contains(compareRightIndex) || compareRightIndex == index {
+            compareRightIndex = adjacentIndex(from: index, direction: 1, excluding: index)
+        }
+        setMode(.compare)
+    }
+
     func setMode(_ newMode: ViewerMode) {
+        if newMode != .browse { stopSlideshow() }
         if newMode == .compare, mode != .compare {
             // 进入比较模式时，左侧跟随当前正在浏览的图片；外部选择保留。
             if compareLeftExternal == nil {
@@ -424,6 +455,60 @@ final class AppModel: ObservableObject {
                 startAnimationPlayer()
             }
         }
+    }
+
+    // MARK: - 幻灯片播放
+
+    func toggleSlideshow() {
+        if isSlideshowPlaying {
+            stopSlideshow()
+        } else {
+            startSlideshow()
+        }
+    }
+
+    private func startSlideshow() {
+        guard mode == .browse, images.count > 1 else { return }
+        // 动图与幻灯片互斥：播放幻灯片时暂停当前动图。
+        if let player = animationPlayer, isAnimationPlaying { player.pauseByUser() }
+        isSlideshowPlaying = true
+        showToolbar = false
+        scheduleNextSlide()
+    }
+
+    private func scheduleNextSlide() {
+        slideshowTask?.cancel()
+        let interval = SlideshowSettings.interval
+        slideshowTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+            guard let self, self.isSlideshowPlaying else { return }
+            self.advanceSlideshow()
+        }
+    }
+
+    private func advanceSlideshow() {
+        guard isSlideshowPlaying, !images.isEmpty else { return }
+        let target = currentIndex + 1 < images.count ? currentIndex + 1 : 0
+        // 幻灯片推进不弹出未保存编辑确认：切换前先按用户选择处理。
+        if images.indices.contains(target) {
+            resetEditStateForNewImage()
+            currentIndex = target
+            zoomScale = 1
+            loadCurrentImage()
+        }
+        scheduleNextSlide()
+    }
+
+    func stopSlideshow() {
+        guard isSlideshowPlaying else { return }
+        isSlideshowPlaying = false
+        slideshowTask?.cancel()
+        slideshowTask = nil
+    }
+
+    /// 手动导航时停止幻灯片，避免用户操作与自动播放打架。
+    private func stopSlideshowForManualNavigation() {
+        if isSlideshowPlaying { stopSlideshow() }
     }
 
     // MARK: - 动图播放
@@ -590,6 +675,21 @@ final class AppModel: ObservableObject {
         compareZoomScale = ZoomSettings.clamp(compareZoomScale)
         compareLeftZoomScale = ZoomSettings.clamp(compareLeftZoomScale)
         compareRightZoomScale = ZoomSettings.clamp(compareRightZoomScale)
+    }
+
+    // MARK: - 取色
+
+    /// 调用系统吸管取样，结果复制到剪贴板并显示在工具栏。
+    func sampleColor() {
+        ColorSampler.sample { [weak self] color in
+            guard let self, let color else { return }
+            DispatchQueue.main.async {
+                self.sampledColor = color
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(color.hex, forType: .string)
+                self.showToast("已取色 \(color.hex)，已复制")
+            }
+        }
     }
 
     // MARK: - 文件操作
@@ -1277,8 +1377,55 @@ final class AppModel: ObservableObject {
         resetEditStateForNewImage()
     }
 
+    private func pushEditSnapshot() {
+        editUndoStack.append(
+            EditSnapshot(state: editState, baseImage: editBaseImage, segments: editSegments)
+        )
+        if editUndoStack.count > 50 { editUndoStack.removeFirst() }
+        editRedoStack.removeAll()
+        syncEditUndoAvailability()
+    }
+
+    private func syncEditUndoAvailability() {
+        canUndoEdits = !editUndoStack.isEmpty
+        canRedoEdits = !editRedoStack.isEmpty
+    }
+
+    func undoEdit() {
+        guard let snapshot = editUndoStack.popLast() else { return }
+        editRedoStack.append(
+            EditSnapshot(state: editState, baseImage: editBaseImage, segments: editSegments)
+        )
+        restoreEditSnapshot(snapshot)
+        showToast("已撤销")
+    }
+
+    func redoEdit() {
+        guard let snapshot = editRedoStack.popLast() else { return }
+        editUndoStack.append(
+            EditSnapshot(state: editState, baseImage: editBaseImage, segments: editSegments)
+        )
+        restoreEditSnapshot(snapshot)
+        showToast("已重做")
+    }
+
+    private func restoreEditSnapshot(_ snapshot: EditSnapshot) {
+        clearROI()
+        editRenderTask?.cancel()
+        editRenderToken = UUID()
+        editedImage = nil
+        editState = snapshot.state
+        editBaseImage = snapshot.baseImage
+        editSegments = snapshot.segments
+        editWasExported = false
+        editRevision += 1
+        rebuildEditedImage()
+        syncEditUndoAvailability()
+    }
+
     func resetEdits() {
         guard hasEdits else { return }
+        pushEditSnapshot()
         clearROI()
         editRenderTask?.cancel()
         editRenderToken = UUID()
@@ -1302,6 +1449,7 @@ final class AppModel: ObservableObject {
     private func applyEditTransform(_ mutate: (inout ImageEditState) -> Void) {
         guard mode == .browse, currentItem != nil else { return }
         freezeAnimationForEditing()
+        pushEditSnapshot()
 
         var state = editState
         if state.cropRect != nil {
@@ -1359,6 +1507,7 @@ final class AppModel: ObservableObject {
 
     func applyCrop(_ rect: CGRect) {
         guard isCropping else { return }
+        pushEditSnapshot()
         clearROI()
         isCropping = false
         cropSourceImage = nil
@@ -1494,6 +1643,9 @@ final class AppModel: ObservableObject {
         editRevision += 1
         isCropping = false
         cropSourceImage = nil
+        editUndoStack.removeAll()
+        editRedoStack.removeAll()
+        syncEditUndoAvailability()
     }
 
     // MARK: - 渐进式图片加载

@@ -4,6 +4,8 @@ import SwiftUI
 struct ToolbarHoverShine: ViewModifier {
     var cornerRadius: CGFloat = 9
     var enabled: Bool = true
+    /// nil 时按视图尺寸自适应（工具栏按钮）；面板可指定固定直径，避免大尺寸下光晕铺满整块区域。
+    var glowDiameter: CGFloat? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
@@ -46,7 +48,7 @@ struct ToolbarHoverShine: ViewModifier {
             .overlay {
                 if let pointer {
                     GeometryReader { proxy in
-                        let diameter = max(proxy.size.width, proxy.size.height) * 0.95
+                        let diameter = glowDiameter ?? max(proxy.size.width, proxy.size.height) * 0.95
                         Circle()
                             .fill(
                                 RadialGradient(
@@ -87,8 +89,9 @@ struct ToolbarHoverShine: ViewModifier {
 extension View {
     func toolbarHoverShine(
         cornerRadius: CGFloat = 9,
-        enabled: Bool = true
+        enabled: Bool = true,
+        glowDiameter: CGFloat? = nil
     ) -> some View {
-        modifier(ToolbarHoverShine(cornerRadius: cornerRadius, enabled: enabled))
+        modifier(ToolbarHoverShine(cornerRadius: cornerRadius, enabled: enabled, glowDiameter: glowDiameter))
     }
 }

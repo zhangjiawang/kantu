@@ -14,6 +14,9 @@ struct ImageContextMenu: View {
         Button("在 Finder 中显示") {
             model.reveal(for: item)
         }
+        Button("与另一张图比较…") {
+            model.startCompare(with: item)
+        }
 
         if model.images.contains(where: { $0.id == item.id }) {
             Divider()

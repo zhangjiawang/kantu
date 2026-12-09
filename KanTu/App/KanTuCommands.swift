@@ -4,6 +4,15 @@ struct KanTuCommands: Commands {
     @ObservedObject var model: AppModel
 
     var body: some Commands {
+        CommandGroup(replacing: .undoRedo) {
+            Button("撤销编辑") { model.undoEdit() }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(!model.canUndoEdits)
+            Button("重做编辑") { model.redoEdit() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!model.canRedoEdits)
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("打开图片…") { model.openImagePanel() }
                 .keyboardShortcut("o", modifiers: .command)
@@ -16,6 +25,9 @@ struct KanTuCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: [])
             Button("下一张") { model.nextImage() }
                 .keyboardShortcut(.rightArrow, modifiers: [])
+            Button(model.isSlideshowPlaying ? "停止幻灯片" : "幻灯片播放") { model.toggleSlideshow() }
+                .keyboardShortcut(.return, modifiers: [])
+                .disabled(model.mode != .browse || model.images.count < 2)
             Divider()
             Button("适合窗口") { model.fitToWindow() }
                 .keyboardShortcut("0", modifiers: [])
@@ -28,6 +40,15 @@ struct KanTuCommands: Commands {
                 .keyboardShortcut("t", modifiers: [])
             Button("显示/隐藏图片信息") { model.toggleInspector() }
                 .keyboardShortcut("i", modifiers: [])
+            Divider()
+            Button("与另一张图比较…") {
+                guard let item = model.currentItem else { return }
+                model.startCompare(with: item)
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .disabled(model.currentItem == nil)
+            Button("取色…") { model.sampleColor() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
             Divider()
             Button("顺时针旋转") { model.rotateClockwise() }
                 .keyboardShortcut("r", modifiers: .command)

@@ -18,7 +18,7 @@ struct FloatingToolbar: View {
             Divider().frame(height: 26).overlay(Color.white.opacity(0.14))
 
             HStack(spacing: 3) {
-                ForEach(ViewerMode.allCases) { mode in
+                ForEach(ViewerMode.allCases.filter { $0 != .compare }) { mode in
                     Button {
                         model.setMode(mode)
                     } label: {
@@ -82,6 +82,13 @@ struct FloatingToolbar: View {
                 ) {
                     model.toggleAnimationPlayback()
                 }
+            } else if model.images.count > 1 {
+                toolbarButton(
+                    model.isSlideshowPlaying ? "pause.fill" : "play.fill",
+                    help: model.isSlideshowPlaying ? "停止幻灯片" : "幻灯片播放 (Return)"
+                ) {
+                    model.toggleSlideshow()
+                }
             }
             Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
             toolbarButton("minus.magnifyingglass", help: "缩小") { model.zoomOut() }
@@ -100,6 +107,7 @@ struct FloatingToolbar: View {
             Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
             rotateButton
             flipButton
+            eyedropperButton
             editorMenu
             Divider().frame(height: 24).overlay(Color.white.opacity(0.14)).padding(.horizontal, 4)
             toolbarButton("arrow.up.left.and.arrow.down.right", help: "全屏") { model.toggleFullscreen() }
@@ -148,6 +156,30 @@ struct FloatingToolbar: View {
         .help("排序")
         .accessibilityLabel("排序")
         .accessibilityHint("打开排序菜单")
+        .toolbarHoverShine(cornerRadius: 9)
+    }
+
+    /// 取色按钮：单击打开系统吸管，取到的颜色显示为色块，单击可重新取色。
+    private var eyedropperButton: some View {
+        Button { model.sampleColor() } label: {
+            ZStack {
+                Image(systemName: "eyedropper")
+                    .font(.system(size: 14, weight: .medium))
+                if let sampled = model.sampledColor {
+                    Circle()
+                        .fill(Color(sampled.nsColor))
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
+                        .offset(x: 9, y: -9)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.white.opacity(0.84))
+        .help(model.sampledColor.map { "取色 \($0.hex)（已复制），单击重新取色" } ?? "取色 (⌥⌘P)")
+        .accessibilityLabel(model.sampledColor.map { "取色 \($0.hex)，已复制" } ?? "取色")
         .toolbarHoverShine(cornerRadius: 9)
     }
 
@@ -248,6 +280,9 @@ struct FloatingToolbar: View {
         let menu = NSMenu(title: "编辑与导出")
         menu.autoenablesItems = false
 
+        menu.addItem(makeMenuItem("撤销", box: box, enabled: model.canUndoEdits) { model.undoEdit() })
+        menu.addItem(makeMenuItem("重做", box: box, enabled: model.canRedoEdits) { model.redoEdit() })
+        menu.addItem(.separator())
         menu.addItem(makeMenuItem("裁剪…", box: box) { model.beginCrop() })
         menu.addItem(makeMenuItem("重置编辑", box: box, enabled: model.hasEdits) { model.resetEdits() })
         menu.addItem(.separator())

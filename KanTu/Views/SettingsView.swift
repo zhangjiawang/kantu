@@ -12,6 +12,9 @@ struct SettingsView: View {
     @AppStorage(LargeImageSettings.modeKey)
     private var largeImageMode: LargeImageDisplayMode = LargeImageSettings.defaultMode
 
+    @AppStorage(SlideshowSettings.intervalKey)
+    private var slideshowInterval = SlideshowSettings.defaultInterval
+
     @AppStorage(WindowBehaviorSettings.escapeClosesWindowKey)
     private var escapeClosesWindow = WindowBehaviorSettings.defaultEscapeClosesWindow
 
@@ -57,6 +60,27 @@ struct SettingsView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Text("播放间隔")
+                    Spacer()
+                    TextField("", value: $slideshowInterval, format: .number)
+                        .frame(width: 58)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                    Text("秒")
+                        .foregroundStyle(.secondary)
+                    Stepper("", value: $slideshowInterval, in: SlideshowSettings.minimumInterval...SlideshowSettings.maximumInterval, step: 0.5)
+                        .labelsHidden()
+                }
+            } header: {
+                Text("幻灯片")
+            } footer: {
+                Text("在浏览模式按 Return 开始或停止幻灯片，播放到末张后循环。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
