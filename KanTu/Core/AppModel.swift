@@ -712,10 +712,15 @@ final class AppModel: ObservableObject {
     }
 
     func setCompareZoomScale(_ value: CGFloat) {
+        setCompareZoomScale(value, side: compareActiveSide)
+    }
+
+    /// 比较模式缩放写回：同步时写共享倍率，独立时写给实际交互的那一侧。
+    func setCompareZoomScale(_ value: CGFloat, side: CompareSide) {
         let clamped = ZoomSettings.clamp(value)
         if syncCompareZoom {
             compareZoomScale = clamped
-        } else if compareActiveSide == .left {
+        } else if side == .left {
             compareLeftZoomScale = clamped
         } else {
             compareRightZoomScale = clamped
@@ -724,9 +729,13 @@ final class AppModel: ObservableObject {
 
     /// 比较模式平移写回：同步时写共享值，独立时写当前侧。
     func setComparePan(_ value: CGPoint) {
+        setComparePan(value, side: compareActiveSide)
+    }
+
+    func setComparePan(_ value: CGPoint, side: CompareSide) {
         if syncCompareZoom {
             comparePanOffset = value
-        } else if compareActiveSide == .left {
+        } else if side == .left {
             compareLeftPanOffset = value
         } else {
             compareRightPanOffset = value
@@ -737,10 +746,14 @@ final class AppModel: ObservableObject {
         zoomScale = ZoomSettings.clamp(value)
     }
 
-    /// 画布双击缩放：浏览模式改静态缩放，比较模式改当前/同步缩放。
-    func setCanvasZoom(_ value: CGFloat) {
+    /// 画布双击缩放：浏览模式改静态缩放，比较模式改当前/对应侧的缩放。
+    func setCanvasZoom(_ value: CGFloat, side: CompareSide? = nil) {
         if mode == .compare {
-            setCompareZoomScale(value)
+            if let side {
+                setCompareZoomScale(value, side: side)
+            } else {
+                setCompareZoomScale(value)
+            }
             if abs(value - 1) < 0.01 { resetComparePan() }
         } else {
             setZoom(value)
@@ -1222,6 +1235,8 @@ final class AppModel: ObservableObject {
     }
 
     func setCompareSync(_ enabled: Bool) {
+        // 卷帘模式两张图叠在同一坐标系里共用分割线，只能同倍率对齐。
+        guard !(compareLayout == .split && !enabled) else { return }
         if enabled {
             compareZoomScale = currentCompareZoom
             comparePanOffset = .zero

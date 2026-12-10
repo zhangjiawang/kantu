@@ -7,8 +7,8 @@ private final class CompareCanvasSync {
     weak var left: InteractiveImageNSView?
     weak var right: InteractiveImageNSView?
     var enabled = true
-    var onZoomChanged: ((CGFloat) -> Void)?
-    var onPanChanged: ((CGPoint) -> Void)?
+    var onZoomChanged: ((CGFloat, CompareSide) -> Void)?
+    var onPanChanged: ((CGPoint, CompareSide) -> Void)?
     private var applying = false
 
     func attach(_ view: InteractiveImageNSView, side: CompareSide) {
@@ -18,10 +18,10 @@ private final class CompareCanvasSync {
         }
         guard enabled else { return }
         if let zoom = left?.zoomScale ?? right?.zoomScale {
-            applyZoom(zoom)
+            applyZoom(zoom, from: side)
         }
         if let pan = left?.currentPanOffset ?? right?.currentPanOffset {
-            applyPan(pan)
+            applyPan(pan, from: side)
         }
     }
 
@@ -32,7 +32,8 @@ private final class CompareCanvasSync {
         }
     }
 
-    func applyZoom(_ value: CGFloat) {
+    /// 同步开启时两侧一起设定；关闭时只写回发起手势的那一侧，避免另一侧被旧绑定值覆盖。
+    func applyZoom(_ value: CGFloat, from side: CompareSide) {
         guard !applying else { return }
         applying = true
         defer { applying = false }
@@ -40,10 +41,10 @@ private final class CompareCanvasSync {
             left?.setZoomScale(value)
             right?.setZoomScale(value)
         }
-        onZoomChanged?(value)
+        onZoomChanged?(value, side)
     }
 
-    func applyPan(_ value: CGPoint) {
+    func applyPan(_ value: CGPoint, from side: CompareSide) {
         guard !applying else { return }
         applying = true
         defer { applying = false }
@@ -51,7 +52,7 @@ private final class CompareCanvasSync {
             left?.setPanOffset(value)
             right?.setPanOffset(value)
         }
-        onPanChanged?(value)
+        onPanChanged?(value, side)
     }
 }
 
@@ -193,8 +194,8 @@ struct CompareView: View {
         }
         .onAppear {
             canvasSync.enabled = model.syncCompareZoom
-            canvasSync.onZoomChanged = { value in model.setCompareZoomScale(value) }
-            canvasSync.onPanChanged = { value in model.setComparePan(value) }
+            canvasSync.onZoomChanged = { value, side in model.setCompareZoomScale(value, side: side) }
+            canvasSync.onPanChanged = { value, side in model.setComparePan(value, side: side) }
         }
         .onChange(of: model.syncCompareZoom) { _, enabled in
             canvasSync.enabled = enabled
@@ -281,7 +282,7 @@ struct CompareView: View {
                         panOffset: pan,
                         sync: sync,
                         onBaseScaleChange: { model.setCompareBaseScale($0, side: $1) },
-                        onDoubleClickZoom: { target in model.setCanvasZoom(target) }
+                        onDoubleClickZoom: { target in model.setCanvasZoom(target, side: side) }
                     )
                     .padding(8)
                 } else {
@@ -362,7 +363,7 @@ private struct SplitCompareView: View {
                         panOffset: $model.comparePanOffset,
                         sync: sync,
                         onBaseScaleChange: { model.setCompareBaseScale($0, side: $1) },
-                        onDoubleClickZoom: { target in model.setCanvasZoom(target) }
+                        onDoubleClickZoom: { target in model.setCanvasZoom(target, side: .left) }
                     )
                     .frame(width: width, height: height)
                     .mask(alignment: .leading) {
@@ -380,7 +381,7 @@ private struct SplitCompareView: View {
                         panOffset: $model.comparePanOffset,
                         sync: sync,
                         onBaseScaleChange: { model.setCompareBaseScale($0, side: $1) },
-                        onDoubleClickZoom: { target in model.setCanvasZoom(target) }
+                        onDoubleClickZoom: { target in model.setCanvasZoom(target, side: .right) }
                     )
                     .frame(width: width, height: height)
                     .mask(alignment: .trailing) {
@@ -523,8 +524,8 @@ private struct CompareImageCanvas: View {
                         resetTransformOnImageChange: false,
                         resetZoomOnImageChange: false,
                         zoomAnchor: .pointer,
-                        onZoomChanged: { sync.applyZoom($0) },
-                        onPanChanged: { sync.applyPan($0) },
+                        onZoomChanged: { sync.applyZoom($0, from: side) },
+                        onPanChanged: { sync.applyPan($0, from: side) },
                         onDoubleClickZoom: onDoubleClickZoom,
                         onMakeView: { sync.attach($0, side: side) },
                         onDismantleView: { sync.detach($0, side: side) }

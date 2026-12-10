@@ -341,7 +341,7 @@ struct FloatingToolbar: View {
 
     @ViewBuilder
     private var compareControls: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             toolbarButton(
                 model.compareLayout == .sideBySide ? "square.on.square" : "rectangle.split.2x1",
                 help: model.compareLayout == .sideBySide ? "切换为卷帘叠放" : "切换为左右并排"
@@ -349,54 +349,91 @@ struct FloatingToolbar: View {
                 model.toggleCompareLayout()
             }
 
-            Text("←/→ 切换")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.62))
-            Picker("切换侧", selection: compareSideBinding) {
-                Text("A").tag(CompareSide.left)
-                Text("B").tag(CompareSide.right)
+            Divider().frame(height: 24).overlay(Color.white.opacity(0.14))
+
+            HStack(spacing: 4) {
+                compareSideControl
+                toolbarButton("arrow.left.arrow.right", help: "交换 A/B") { model.swapCompareSides() }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+
+            Divider().frame(height: 24).overlay(Color.white.opacity(0.14))
+
+            Button(isCompareActualSize ? "适合" : "1:1") { model.compareActualSize() }
+                .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.88))
+                .frame(minWidth: 42)
+                .frame(height: 34)
+                .contentShape(RoundedRectangle(cornerRadius: 9))
+                .background(
+                    Color.white.opacity(isCompareActualSize ? 0.16 : 0.06),
+                    in: RoundedRectangle(cornerRadius: 9)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                }
+                .buttonStyle(.plain)
+                .help(isCompareActualSize ? "回到适合窗口" : "一个图片像素对应一个屏幕点")
+                .accessibilityLabel(isCompareActualSize ? "适合窗口" : "一比一像素")
+                .accessibilityHint("切换比较视图的缩放方式")
+                .toolbarHoverShine(cornerRadius: 9)
+
+            Divider().frame(height: 24).overlay(Color.white.opacity(0.14))
+
+            Toggle("同步缩放/平移", isOn: Binding(
+                get: { model.syncCompareZoom },
+                set: { model.setCompareSync($0) }
+            ))
+            .toggleStyle(.switch)
             .controlSize(.mini)
-            .frame(width: 72)
+            .font(.system(size: 11))
+            .fixedSize()
+            .disabled(model.compareLayout == .split)
+            .opacity(model.compareLayout == .split ? 0.45 : 1)
+            .help(
+                model.compareLayout == .split
+                    ? "卷帘模式两张图叠在同一坐标系，必须同倍率对齐"
+                    : "开启后两侧使用同一倍率，并同步缩放与平移"
+            )
         }
         .fixedSize()
-
-        Button(isCompareActualSize ? "适合" : "1:1") { model.compareActualSize() }
-            .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.88))
-            .frame(minWidth: 40)
-            .frame(height: 32)
-            .contentShape(Rectangle())
-            .background(
-                isCompareActualSize ? Color.white.opacity(0.16) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 9)
-            )
-            .buttonStyle(.plain)
-            .help(isCompareActualSize ? "回到适合窗口" : "一个图片像素对应一个屏幕点")
-            .accessibilityLabel(isCompareActualSize ? "适合窗口" : "一比一像素")
-            .accessibilityHint("切换比较视图的缩放方式")
-            .toolbarHoverShine(cornerRadius: 9)
-
-        toolbarButton("arrow.left.arrow.right", help: "交换 A/B") { model.swapCompareSides() }
-
-        Toggle("同步缩放/平移", isOn: Binding(
-            get: { model.syncCompareZoom },
-            set: { model.setCompareSync($0) }
-        ))
-        .toggleStyle(.switch)
-        .controlSize(.mini)
-        .font(.system(size: 11))
-        .fixedSize()
-        .help("开启后两侧使用同一倍率，并同步缩放与平移")
     }
 
-    private var compareSideBinding: Binding<CompareSide> {
-        Binding(
-            get: { model.compareActiveSide },
-            set: { model.setCompareActiveSide($0) }
-        )
+    private var compareSideControl: some View {
+        HStack(spacing: 2) {
+            compareSideButton(.left, title: "A")
+            compareSideButton(.right, title: "B")
+        }
+        .padding(2)
+        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .help("选择方向键切换的一侧")
+    }
+
+    private func compareSideButton(_ side: CompareSide, title: String) -> some View {
+        let isActive = model.compareActiveSide == side
+        return Button {
+            model.setCompareActiveSide(side)
+        } label: {
+            Text(title)
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(isActive ? Color.black.opacity(0.82) : Color.white.opacity(0.55))
+                .frame(width: 26, height: 26)
+                .background(
+                    isActive ? Color(red: 0.65, green: 0.82, blue: 0.75) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(side == .left ? "A 侧：方向键切换这一侧" : "B 侧：方向键切换这一侧")
+        .accessibilityLabel("\(title) 侧")
+        .accessibilityAddTraits(isActive ? AccessibilityTraits.isSelected : [])
+        .toolbarHoverShine(cornerRadius: 7)
     }
 
     private var isCompareActualSize: Bool {
