@@ -56,7 +56,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/zhangjiawang/kantu/releases) 下载最新 DMG，拖入 Applications。
+从 [GitHub Releases](https://github.com/zhiang-want/kantu/releases) 下载最新 DMG，拖入 Applications。
 
 - 系统要求：macOS 15.0 或更新版本
 - 通用二进制：Apple Silicon / Intel
