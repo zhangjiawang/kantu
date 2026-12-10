@@ -47,6 +47,10 @@ struct KanTuCommands: Commands {
             }
             .keyboardShortcut("v", modifiers: [.command, .option])
             .disabled(model.currentItem == nil)
+            Button(model.compareLayout == .sideBySide ? "比较：卷帘叠放" : "比较：左右并排") {
+                model.toggleCompareLayout()
+            }
+            .disabled(model.mode != .compare)
             Button("取色…") { model.sampleColor() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Divider()

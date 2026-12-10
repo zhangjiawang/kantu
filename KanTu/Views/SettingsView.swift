@@ -1,7 +1,38 @@
 import SwiftUI
 
+enum CanvasBackgroundMode: String, CaseIterable, Identifiable {
+    case dark
+    case light
+    case checkerboard
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: return "深色"
+        case .light: return "浅色"
+        case .checkerboard: return "棋盘格"
+        }
+    }
+}
+
+enum CanvasBackgroundSettings {
+    static let key = "KanTu.canvasBackground"
+    static let defaultValue: CanvasBackgroundMode = .dark
+
+    static func registerDefaults() {
+        UserDefaults.standard.register(defaults: [key: defaultValue.rawValue])
+    }
+}
+
 struct SettingsView: View {
     @StateObject private var defaultApps = DefaultAppManager()
+
+    @AppStorage(CanvasBackgroundSettings.key)
+    private var canvasBackground: CanvasBackgroundMode = CanvasBackgroundSettings.defaultValue
+
+    @AppStorage(ColorCopySettings.key)
+    private var colorCopyFormat: ColorCopyFormat = ColorCopySettings.defaultValue
 
     @AppStorage(ZoomSettings.maxZoomPercentKey)
     private var maxZoomPercent = ZoomSettings.defaultMaxZoomPercent
@@ -23,6 +54,36 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("画布背景", selection: $canvasBackground) {
+                    ForEach(CanvasBackgroundMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("画布")
+            } footer: {
+                Text("浏览和比较模式的透明区域显示方式；也可以在图片上右键快速切换。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("复制格式", selection: $colorCopyFormat) {
+                    ForEach(ColorCopyFormat.allCases) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("取色")
+            } footer: {
+                Text("也可以右键工具栏取色按钮切换。切换后会把最近一次取色按新格式复制到剪贴板。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 Toggle("不限制最大缩放", isOn: unlimitedBinding)
 
@@ -145,11 +206,13 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 380, height: 720)
+        .frame(width: 380, height: 580)
         .onAppear {
             ZoomSettings.registerDefaults()
             WindowBehaviorSettings.registerDefaults()
             LargeImageSettings.registerDefaults()
+            CanvasBackgroundSettings.registerDefaults()
+            ColorCopySettings.registerDefaults()
             defaultApps.refresh()
         }
         .alert("无法设置默认应用", isPresented: Binding(

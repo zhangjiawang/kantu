@@ -1,6 +1,33 @@
 import SwiftUI
 import CoreGraphics
 
+private enum CropAspect: String, CaseIterable, Identifiable {
+    case free
+    case square
+    case widescreen
+    case standard
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .free: return "自由"
+        case .square: return "1:1"
+        case .widescreen: return "16:9"
+        case .standard: return "4:3"
+        }
+    }
+
+    var pixelRatio: CGFloat? {
+        switch self {
+        case .free: return nil
+        case .square: return 1
+        case .widescreen: return 16 / 9
+        case .standard: return 4 / 3
+        }
+    }
+}
+
 struct CropView: View {
     let image: CGImage
     let onApply: (CGRect) -> Void
@@ -8,6 +35,7 @@ struct CropView: View {
 
     @State private var crop: CGRect
     @State private var dragStartCrop: CGRect?
+    @State private var aspect: CropAspect = .free
 
     private enum Handle: CaseIterable, Identifiable {
         case topLeft, topRight, bottomLeft, bottomRight
@@ -87,6 +115,18 @@ struct CropView: View {
                     ForEach(Handle.allCases) { handle in
                         handleView(handle, imageRect: imageRect, cropRect: cropRect)
                     }
+
+                    Text(pixelSizeText)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.92))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay {
+                            Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        }
+                        .position(x: cropRect.midX, y: max(cropRect.minY - 18, 60))
+                        .allowsHitTesting(false)
                 }
             }
 
@@ -103,6 +143,29 @@ struct CropView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.top, 14)
 
+                HStack(spacing: 6) {
+                    ForEach(CropAspect.allCases) { preset in
+                        Button {
+                            applyAspect(preset)
+                        } label: {
+                            Text(preset.title)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(aspect == preset ? .white : .white.opacity(0.62))
+                                .padding(.horizontal, 9)
+                                .frame(height: 24)
+                                .background(
+                                    aspect == preset
+                                        ? Color.white.opacity(0.18)
+                                        : Color.white.opacity(0.06),
+                                    in: Capsule()
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(preset == .free ? "自由比例" : "锁定 \(preset.title) 比例")
+                    }
+                }
+                .padding(.top, 6)
+
                 Spacer()
 
                 HStack(spacing: 14) {
@@ -110,6 +173,7 @@ struct CropView: View {
 
                     Button("全选") {
                         crop = CGRect(x: 0, y: 0, width: 1, height: 1)
+                        applyAspect(aspect)
                     }
 
                     Spacer()
@@ -213,7 +277,81 @@ struct CropView: View {
             .onEnded { _ in dragStartCrop = nil }
     }
 
+    private var pixelSizeText: String {
+        let width = Int((crop.width * CGFloat(image.width)).rounded())
+        let height = Int((crop.height * CGFloat(image.height)).rounded())
+        return "\(width) × \(height)"
+    }
+
+    private var normalizedAspectRatio: CGFloat? {
+        guard let ratio = aspect.pixelRatio else { return nil }
+        let imageAspect = CGFloat(image.width) / CGFloat(max(image.height, 1))
+        return ratio / max(imageAspect, 0.0001)
+    }
+
+    private func applyAspect(_ preset: CropAspect) {
+        aspect = preset
+        guard let ratio = normalizedAspectRatio else { return }
+
+        let current = crop
+        var width = current.width
+        var height = width / ratio
+        if height > current.height {
+            height = current.height
+            width = height * ratio
+        }
+        if width > 1 {
+            width = 1
+            height = width / ratio
+        }
+        if height > 1 {
+            height = 1
+            width = height * ratio
+        }
+
+        let center = CGPoint(x: current.midX, y: current.midY)
+        var x = center.x - width / 2
+        var y = center.y - height / 2
+        x = min(max(x, 0), 1 - width)
+        y = min(max(y, 0), 1 - height)
+        crop = CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// 比例锁开启时，先按自由拖拽得到候选框，再固定对角点套用比例。
     private func resized(_ rect: CGRect, handle: Handle, dx: CGFloat, dy: CGFloat) -> CGRect {
+        let free = resizedFree(rect, handle: handle, dx: dx, dy: dy)
+        guard let ratio = normalizedAspectRatio else { return free }
+
+        var width = free.width
+        var height = free.height
+        if width / max(height, 0.0001) > ratio {
+            width = height * ratio
+        } else {
+            height = width / ratio
+        }
+
+        let minSize: CGFloat = 0.04
+        width = min(max(width, minSize), 1)
+        height = min(max(height, minSize), 1)
+
+        var origin: CGPoint
+        switch handle {
+        case .topLeft:
+            origin = CGPoint(x: rect.maxX - width, y: rect.maxY - height)
+        case .topRight:
+            origin = CGPoint(x: rect.minX, y: rect.maxY - height)
+        case .bottomLeft:
+            origin = CGPoint(x: rect.maxX - width, y: rect.minY)
+        case .bottomRight:
+            origin = CGPoint(x: rect.minX, y: rect.minY)
+        }
+
+        origin.x = min(max(origin.x, 0), 1 - width)
+        origin.y = min(max(origin.y, 0), 1 - height)
+        return CGRect(origin: origin, size: CGSize(width: width, height: height))
+    }
+
+    private func resizedFree(_ rect: CGRect, handle: Handle, dx: CGFloat, dy: CGFloat) -> CGRect {
         let minSize: CGFloat = 0.04
         var minX = rect.minX
         var maxX = rect.maxX

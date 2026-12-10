@@ -178,9 +178,24 @@ struct FloatingToolbar: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.white.opacity(0.84))
-        .help(model.sampledColor.map { "取色 \($0.hex)（已复制），单击重新取色" } ?? "取色 (⌥⌘P)")
-        .accessibilityLabel(model.sampledColor.map { "取色 \($0.hex)，已复制" } ?? "取色")
+        .help(model.sampledColor.map { "取色 \($0.copyString(for: model.colorCopyFormat))（已复制），单击重新取色" } ?? "取色 (⌥⌘P)")
+        .accessibilityLabel(model.sampledColor.map { "取色 \($0.copyString(for: model.colorCopyFormat))，已复制" } ?? "取色")
         .toolbarHoverShine(cornerRadius: 9)
+        .contextMenu {
+            ForEach(ColorCopyFormat.allCases) { format in
+                Button {
+                    model.setColorCopyFormat(format)
+                } label: {
+                    HStack {
+                        Text(format.title)
+                        Spacer(minLength: 12)
+                        if model.colorCopyFormat == format {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// 单个旋转按钮：单击顺时针，按住 ⌥ 单击逆时针，右键菜单可显式选择方向。
@@ -327,6 +342,13 @@ struct FloatingToolbar: View {
     @ViewBuilder
     private var compareControls: some View {
         HStack(spacing: 5) {
+            toolbarButton(
+                model.compareLayout == .sideBySide ? "square.on.square" : "rectangle.split.2x1",
+                help: model.compareLayout == .sideBySide ? "切换为卷帘叠放" : "切换为左右并排"
+            ) {
+                model.toggleCompareLayout()
+            }
+
             Text("←/→ 切换")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.62))

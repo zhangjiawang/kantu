@@ -24,8 +24,10 @@ struct ImageCanvasView: NSViewRepresentable {
     var panOffset: Binding<CGPoint>?
     /// 原图像素尺寸；预览图可能小于原图，绘制矩形需要按原始尺寸计算。
     var imagePixelSize: CGSize?
-    /// 比较模式切换图片时保留缩放与平移位置。
+    /// 比较模式切换图片时保留平移位置。
     var resetTransformOnImageChange: Bool = true
+    /// 翻页时保留缩放，只把平移复位到中心。
+    var resetZoomOnImageChange: Bool = true
     /// 捏合缩放的锚点：浏览模式围绕中心，比较模式跟随指针。
     var zoomAnchor: ImageZoomAnchor = .center
     /// 超大图放大时叠加的高清局部图。
@@ -33,8 +35,14 @@ struct ImageCanvasView: NSViewRepresentable {
     /// ROI 在整图坐标系中的归一化矩形，原点左上。
     var roiSourceRect: CGRect = .zero
     var onViewportChanged: ((ImageViewport) -> Void)?
+    /// 缩放回调；提供时优先于绑定写回，供比较模式做两侧实时同步。
+    var onZoomChanged: ((CGFloat) -> Void)?
+    /// 平移回调；提供时优先于绑定写回。
+    var onPanChanged: ((CGPoint) -> Void)?
     /// 鼠标在画布上移动/进入时回调；用于低频显示工具栏，不经过 SwiftUI hover。
     var onPointerActivity: (() -> Void)?
+    /// 双击画布在适合窗口与 1:1 像素间切换；回调值为相对适合窗口的倍率。
+    var onDoubleClickZoom: ((CGFloat) -> Void)?
     /// 动图播放器需要直接持有 NSView；创建时回传。
     var onMakeView: ((InteractiveImageNSView) -> Void)?
     /// 画布被 SwiftUI 拆除时回传，用于停止动图播放器。
@@ -48,11 +56,15 @@ struct ImageCanvasView: NSViewRepresentable {
         panOffset: Binding<CGPoint>? = nil,
         imagePixelSize: CGSize? = nil,
         resetTransformOnImageChange: Bool = true,
+        resetZoomOnImageChange: Bool = true,
         zoomAnchor: ImageZoomAnchor = .center,
         roiImage: CGImage? = nil,
         roiSourceRect: CGRect = .zero,
         onViewportChanged: ((ImageViewport) -> Void)? = nil,
+        onZoomChanged: ((CGFloat) -> Void)? = nil,
+        onPanChanged: ((CGPoint) -> Void)? = nil,
         onPointerActivity: (() -> Void)? = nil,
+        onDoubleClickZoom: ((CGFloat) -> Void)? = nil,
         onMakeView: ((InteractiveImageNSView) -> Void)? = nil,
         onDismantleView: ((InteractiveImageNSView) -> Void)? = nil
     ) {
@@ -63,11 +75,15 @@ struct ImageCanvasView: NSViewRepresentable {
         self.panOffset = panOffset
         self.imagePixelSize = imagePixelSize
         self.resetTransformOnImageChange = resetTransformOnImageChange
+        self.resetZoomOnImageChange = resetZoomOnImageChange
         self.zoomAnchor = zoomAnchor
         self.roiImage = roiImage
         self.roiSourceRect = roiSourceRect
         self.onViewportChanged = onViewportChanged
+        self.onZoomChanged = onZoomChanged
+        self.onPanChanged = onPanChanged
         self.onPointerActivity = onPointerActivity
+        self.onDoubleClickZoom = onDoubleClickZoom
         self.onMakeView = onMakeView
         self.onDismantleView = onDismantleView
     }
@@ -114,17 +130,27 @@ struct ImageCanvasView: NSViewRepresentable {
 
     private func configure(_ nsView: InteractiveImageNSView) {
         nsView.onZoomChanged = { value in
-            DispatchQueue.main.async { zoomScale = value }
+            if let onZoomChanged {
+                onZoomChanged(value)
+            } else {
+                DispatchQueue.main.async { zoomScale = value }
+            }
         }
         nsView.onPanChanged = { value in
-            panOffset?.wrappedValue = value
+            if let onPanChanged {
+                onPanChanged(value)
+            } else {
+                panOffset?.wrappedValue = value
+            }
         }
         nsView.fitScaleOverride = fitScaleOverride
         nsView.resetTransformOnImageChange = resetTransformOnImageChange
+        nsView.resetZoomOnImageChange = resetZoomOnImageChange
         nsView.zoomAnchor = zoomAnchor
         nsView.roiImage = roiImage
         nsView.roiSourceRect = roiSourceRect
         nsView.onViewportChanged = onViewportChanged
+        nsView.onDoubleClickZoom = onDoubleClickZoom
     }
 }
 
@@ -134,6 +160,7 @@ final class InteractiveImageNSView: NSView {
     private var pixelSize: CGSize?
     private(set) var zoomScale: CGFloat = 1
     private var panOffset = CGPoint.zero
+    var currentPanOffset: CGPoint { panOffset }
     private var lastMagnifyTime: TimeInterval = 0
     private var gestureAnchor: CGPoint?
     private(set) var isMagnifying = false
@@ -146,6 +173,7 @@ final class InteractiveImageNSView: NSView {
         }
     }
     var resetTransformOnImageChange = true
+    var resetZoomOnImageChange = true
     var zoomAnchor: ImageZoomAnchor = .center
     var roiImage: CGImage? {
         didSet {
@@ -165,6 +193,7 @@ final class InteractiveImageNSView: NSView {
     var onZoomChanged: ((CGFloat) -> Void)?
     var onPanChanged: ((CGPoint) -> Void)?
     var onPointerActivity: (() -> Void)?
+    var onDoubleClickZoom: ((CGFloat) -> Void)?
     var onDismantle: (() -> Void)?
 
     private var pointerTrackingArea: NSTrackingArea?
@@ -219,6 +248,20 @@ final class InteractiveImageNSView: NSView {
         onPointerActivity?()
     }
 
+    override func mouseDown(with event: NSEvent) {
+        onPointerActivity?()
+        window?.makeFirstResponder(self)
+        guard event.clickCount == 2 else { return }
+        let sourceSize = pixelSize ?? CGSize(
+            width: image?.width ?? 0,
+            height: image?.height ?? 0
+        )
+        let base = baseFitScale(for: sourceSize)
+        guard base > 0 else { return }
+        let target = zoomScale <= 1.01 ? ZoomSettings.clamp(1 / base) : 1
+        onDoubleClickZoom?(target)
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -244,10 +287,15 @@ final class InteractiveImageNSView: NSView {
             image = newImage
             imageIdentifier = identifier
             pixelSize = newPixelSize
-            if changed && resetTransformOnImageChange {
-                zoomScale = 1
-                panOffset = .zero
-                onZoomChanged?(1)
+            if changed {
+                if resetZoomOnImageChange {
+                    zoomScale = 1
+                    onZoomChanged?(1)
+                }
+                if resetTransformOnImageChange {
+                    panOffset = .zero
+                    notifyPanChanged()
+                }
             }
             needsDisplay = true
             notifyViewportChanged()

@@ -25,6 +25,9 @@ final class AppModel: ObservableObject {
     @Published var currentIndex: Int = 0
     @Published var mode: ViewerMode = .browse
     @Published var currentImage: CGImage?
+    /// 与“当前实际显示的位图”同步的画布标识，切图时不会在加载完成前提前变化。
+    @Published private(set) var canvasImageID: String?
+    private var canvasImageItemID: String?
     @Published private(set) var editedImage: CGImage?
     @Published private(set) var editState = ImageEditState()
     /// 已应用裁剪/变换后的编辑基图；后续旋转、翻转基于它继续处理。
@@ -45,6 +48,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var canUndoEdits = false
     @Published private(set) var canRedoEdits = false
     @Published private(set) var isCropping = false
+    /// 卷帘分割线拖拽期间关闭窗口背景拖动，避免拖分割线变成拖窗口。
+    @Published private(set) var isDividerDragging = false
     @Published private(set) var cropSourceImage: CGImage?
     @Published private(set) var cropInitialRect = CGRect(x: 0, y: 0, width: 1, height: 1)
     @Published var isLoading = false
@@ -78,6 +83,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var compareRightExternal: ImageItem?
     @Published var compareActiveSide: CompareSide = .left
     @Published var syncCompareZoom = true
+    @Published var compareLayout: CompareLayout = .sideBySide
     @Published var compareZoomScale: CGFloat = 1
     @Published var compareLeftZoomScale: CGFloat = 1
     @Published var compareRightZoomScale: CGFloat = 1
@@ -121,6 +127,7 @@ final class AppModel: ObservableObject {
     private var slideshowTask: Task<Void, Never>?
     @Published private(set) var isSlideshowPlaying = false
     @Published private(set) var sampledColor: SampledColor?
+    @Published var colorCopyFormat: ColorCopyFormat = ColorCopySettings.defaultValue
     private var trashOperations = UndoStack<TrashOperation>()
     @Published private(set) var minimumWindowWidth: CGFloat = 0
     @Published private(set) var roiImage: CGImage?
@@ -142,6 +149,8 @@ final class AppModel: ObservableObject {
         WindowBehaviorSettings.registerDefaults()
         LargeImageSettings.registerDefaults()
         SlideshowSettings.registerDefaults()
+        ColorCopySettings.registerDefaults()
+        colorCopyFormat = ColorCopySettings.current
         lastLargeImageMode = LargeImageSettings.mode
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
@@ -267,6 +276,8 @@ final class AppModel: ObservableObject {
         currentLoadToken = UUID()
         let token = currentLoadToken
         currentImage = nil
+        canvasImageID = nil
+        canvasImageItemID = nil
         isLoading = false
         isScanning = true
         fullResolutionTarget = nil
@@ -323,6 +334,8 @@ final class AppModel: ObservableObject {
                 guard !found.isEmpty else {
                     self.currentIndex = 0
                     self.currentImage = nil
+                    self.canvasImageID = nil
+                    self.canvasImageItemID = nil
                     self.loadError = "这个文件夹中没有找到支持的图片。"
                     return
                 }
@@ -343,8 +356,7 @@ final class AppModel: ObservableObject {
                 self.mode = .browse
                 self.showFilmstrip = false
                 self.showInspector = false
-                self.zoomScale = 1
-                self.loadCurrentImage()
+                self.loadCurrentImage(resetZoom: true)
                 self.revealToolbar()
                 if needsFolderAccess, let requestedFile {
                     self.folderAccessRequest = FolderAccessRequest(fileURL: requestedFile)
@@ -360,7 +372,7 @@ final class AppModel: ObservableObject {
                     self.isScanning = false
                     self.resetEditStateForNewImage()
                     self.mode = .browse
-                    self.loadCurrentImage()
+                    self.loadCurrentImage(resetZoom: true)
                     self.revealToolbar()
                     self.folderAccessRequest = FolderAccessRequest(fileURL: requestedFile ?? url)
                 } else {
@@ -379,8 +391,7 @@ final class AppModel: ObservableObject {
         }
         resetEditStateForNewImage()
         currentIndex = index
-        zoomScale = 1
-        loadCurrentImage()
+        loadCurrentImage(resetZoom: true)
     }
 
     func selectImage(_ item: ImageItem) {
@@ -410,13 +421,16 @@ final class AppModel: ObservableObject {
     func startCompare(with item: ImageItem) {
         guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
         compareLeftExternal = nil
+        // 先进入比较模式完成默认状态初始化，再覆盖为右键指定的图片；
+        // 否则 setMode 会用 currentIndex 把这里的左侧选择改回当前网格选中项。
+        setMode(.compare)
         compareLeftIndex = index
         if compareRightExternal == nil,
            images.count > 1,
            !images.indices.contains(compareRightIndex) || compareRightIndex == index {
             compareRightIndex = adjacentIndex(from: index, direction: 1, excluding: index)
         }
-        setMode(.compare)
+        compareActiveSide = .left
     }
 
     func setMode(_ newMode: ViewerMode) {
@@ -473,6 +487,7 @@ final class AppModel: ObservableObject {
         if let player = animationPlayer, isAnimationPlaying { player.pauseByUser() }
         isSlideshowPlaying = true
         showToolbar = false
+        showToast("幻灯片播放中 · 按 Return 停止")
         scheduleNextSlide()
     }
 
@@ -493,8 +508,7 @@ final class AppModel: ObservableObject {
         if images.indices.contains(target) {
             resetEditStateForNewImage()
             currentIndex = target
-            zoomScale = 1
-            loadCurrentImage()
+            loadCurrentImage(resetZoom: true)
         }
         scheduleNextSlide()
     }
@@ -618,8 +632,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private var currentCanvasIdentifier: String? {
-        currentItem.map { "\($0.id)#\(editRevision)" }
+    private var currentCanvasIdentifier: String? { canvasImageID }
+
+    private func canvasImageID(for itemID: String, revision: Int) -> String {
+        "\(itemID)#\(revision)"
     }
 
     func zoomIn() {
@@ -654,7 +670,7 @@ final class AppModel: ObservableObject {
         return compareActiveSide == .left ? compareLeftZoomScale : compareRightZoomScale
     }
 
-    private func setCompareZoomScale(_ value: CGFloat) {
+    func setCompareZoomScale(_ value: CGFloat) {
         let clamped = ZoomSettings.clamp(value)
         if syncCompareZoom {
             compareZoomScale = clamped
@@ -665,8 +681,29 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 比较模式平移写回：同步时写共享值，独立时写当前侧。
+    func setComparePan(_ value: CGPoint) {
+        if syncCompareZoom {
+            comparePanOffset = value
+        } else if compareActiveSide == .left {
+            compareLeftPanOffset = value
+        } else {
+            compareRightPanOffset = value
+        }
+    }
+
     func setZoom(_ value: CGFloat) {
         zoomScale = ZoomSettings.clamp(value)
+    }
+
+    /// 画布双击缩放：浏览模式改静态缩放，比较模式改当前/同步缩放。
+    func setCanvasZoom(_ value: CGFloat) {
+        if mode == .compare {
+            setCompareZoomScale(value)
+            if abs(value - 1) < 0.01 { resetComparePan() }
+        } else {
+            setZoom(value)
+        }
     }
 
     /// 设置里的最大缩放变小后，立即把当前缩放收回到上限内。
@@ -685,11 +722,23 @@ final class AppModel: ObservableObject {
             guard let self, let color else { return }
             DispatchQueue.main.async {
                 self.sampledColor = color
+                let text = color.copyString(for: self.colorCopyFormat)
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(color.hex, forType: .string)
-                self.showToast("已取色 \(color.hex)，已复制")
+                NSPasteboard.general.setString(text, forType: .string)
+                self.showToast("已取色 \(text)，已复制")
             }
         }
+    }
+
+    /// 切换取色复制格式；如已有取色结果，立即按新格式重新复制到剪贴板。
+    func setColorCopyFormat(_ format: ColorCopyFormat) {
+        colorCopyFormat = format
+        UserDefaults.standard.set(format.rawValue, forKey: ColorCopySettings.key)
+        guard let sampledColor else { return }
+        let text = sampledColor.copyString(for: format)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showToast("取色格式：\(format.title)，已复制 \(text)")
     }
 
     // MARK: - 文件操作
@@ -787,7 +836,7 @@ final class AppModel: ObservableObject {
                 if operation.wasCurrent {
                     resetEditStateForNewImage()
                     currentIndex = index
-                    loadCurrentImage()
+                    loadCurrentImage(resetZoom: true)
                 }
                 if let side = operation.compareSide {
                     if side == .left { compareLeftIndex = index }
@@ -887,6 +936,8 @@ final class AppModel: ObservableObject {
             resetEditStateForNewImage()
             currentIndex = 0
             currentImage = nil
+            canvasImageID = nil
+            canvasImageItemID = nil
             isLoading = false
             showToast("文件夹中的图片已全部移除")
             return
@@ -898,8 +949,7 @@ final class AppModel: ObservableObject {
         } else {
             resetEditStateForNewImage()
             currentIndex = min(previousIndex, sorted.count - 1)
-            zoomScale = 1
-            loadCurrentImage()
+            loadCurrentImage(resetZoom: true)
             showToast("当前图片已被移除，已切换到相邻图片")
         }
 
@@ -921,6 +971,8 @@ final class AppModel: ObservableObject {
             compareLeftIndex = 0
             compareRightIndex = 0
             currentImage = nil
+            canvasImageID = nil
+            canvasImageItemID = nil
             isLoading = false
             return
         }
@@ -935,7 +987,7 @@ final class AppModel: ObservableObject {
             compareRightIndex = (compareLeftIndex + 1) % images.count
         }
         if wasCurrent {
-            loadCurrentImage()
+            loadCurrentImage(resetZoom: true)
         }
     }
 
@@ -1139,6 +1191,25 @@ final class AppModel: ObservableObject {
         syncCompareZoom = enabled
     }
 
+    func setDividerDragging(_ dragging: Bool) {
+        guard isDividerDragging != dragging else { return }
+        isDividerDragging = dragging
+    }
+
+    func setCompareLayout(_ layout: CompareLayout) {
+        guard compareLayout != layout else { return }
+        compareLayout = layout
+        if layout == .split {
+            // 卷帘要求两张图在同一坐标系，强制同步缩放/平移。
+            setCompareSync(true)
+            resetComparePan()
+        }
+    }
+
+    func toggleCompareLayout() {
+        setCompareLayout(compareLayout == .sideBySide ? .split : .sideBySide)
+    }
+
     /// 两图当前实际显示比例（每个图片像素对应的屏幕点数）。
     var compareBaseScale: CGFloat {
         if syncCompareZoom {
@@ -1212,6 +1283,7 @@ final class AppModel: ObservableObject {
 
     private func handleSettingsChanged() {
         enforceZoomLimits()
+        colorCopyFormat = ColorCopySettings.current
 
         let mode = LargeImageSettings.mode
         guard mode != lastLargeImageMode else { return }
@@ -1413,7 +1485,7 @@ final class AppModel: ObservableObject {
         clearROI()
         editRenderTask?.cancel()
         editRenderToken = UUID()
-        editedImage = nil
+        // 保留上一帧，异步重绘完成前画面不闪回。
         editState = snapshot.state
         editBaseImage = snapshot.baseImage
         editSegments = snapshot.segments
@@ -1435,6 +1507,9 @@ final class AppModel: ObservableObject {
         editWasExported = false
         editState = ImageEditState()
         editRevision += 1
+        if let itemID = canvasImageItemID ?? currentItem?.id {
+            canvasImageID = canvasImageID(for: itemID, revision: editRevision)
+        }
         showToast("已重置编辑")
 
         // 编辑时冻结了动图；重置后重新识别，让画面恢复播放。
@@ -1466,7 +1541,7 @@ final class AppModel: ObservableObject {
         editWasExported = false
         editState = state
         editRevision += 1
-        editedImage = nil
+        // 保留上一帧编辑结果，异步重绘完成前不要回退到原图/中间态。
         rebuildEditedImage()
     }
 
@@ -1474,10 +1549,16 @@ final class AppModel: ObservableObject {
         editRenderTask?.cancel()
         guard editBaseImage != nil || !editSegments.isEmpty || !editState.isIdentity,
               let base = editBaseImage ?? currentImage else {
+            let hadEditedImage = editedImage != nil
             editedImage = nil
+            if hadEditedImage, let itemID = canvasImageItemID ?? currentItem?.id {
+                canvasImageID = canvasImageID(for: itemID, revision: editRevision)
+            }
             return
         }
         let state = editState
+        let revision = editRevision
+        let itemID = canvasImageItemID ?? currentItem?.id ?? ""
         let token = UUID()
         editRenderToken = token
         editRenderTask = Task { [weak self] in
@@ -1486,6 +1567,7 @@ final class AppModel: ObservableObject {
             }.value
             guard let self, !Task.isCancelled, self.editRenderToken == token else { return }
             self.editedImage = rendered
+            self.canvasImageID = self.canvasImageID(for: itemID, revision: revision)
         }
     }
 
@@ -1524,6 +1606,9 @@ final class AppModel: ObservableObject {
         editState = state
         editRevision += 1
         editedImage = nil
+        if let itemID = canvasImageItemID ?? currentItem?.id {
+            canvasImageID = canvasImageID(for: itemID, revision: editRevision)
+        }
         rebuildEditedImage()
     }
 
@@ -1650,13 +1735,15 @@ final class AppModel: ObservableObject {
 
     // MARK: - 渐进式图片加载
 
-    private func loadCurrentImage() {
+    private func loadCurrentImage(resetZoom: Bool = false) {
         stopAnimation(restoreStatic: false)
         clearROI()
         roiCache.removeAll()
         orientedSizeCache = nil
         guard let item = currentItem else {
             currentImage = nil
+            canvasImageID = nil
+            canvasImageItemID = nil
             return
         }
 
@@ -1694,6 +1781,8 @@ final class AppModel: ObservableObject {
             guard let preview else {
                 if self.fullResolutionLoadedFor != itemID {
                     self.currentImage = nil
+                    self.canvasImageID = nil
+                    self.canvasImageItemID = nil
                     self.loadError = "无法解码这张图片，可能是格式暂不支持或文件已损坏。"
                 }
                 return
@@ -1701,6 +1790,10 @@ final class AppModel: ObservableObject {
 
             // 如果用户已经放大并先拿到了原图，不要用预览覆盖它。
             if self.fullResolutionLoadedFor != itemID {
+                // 换图和复位缩放放在同一次更新里；旧图不会先缩回去造成闪回。
+                if resetZoom { self.zoomScale = 1 }
+                self.canvasImageItemID = itemID
+                self.canvasImageID = self.canvasImageID(for: itemID, revision: self.editRevision)
                 self.currentImage = preview
                 self.rebuildEditedImage()
             }

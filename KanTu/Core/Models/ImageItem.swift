@@ -64,6 +64,20 @@ enum CompareSide: String, Identifiable {
     var id: String { rawValue }
 }
 
+enum CompareLayout: String, CaseIterable, Identifiable {
+    case sideBySide
+    case split
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sideBySide: return "左右并排"
+        case .split: return "卷帘叠放"
+        }
+    }
+}
+
 enum ImageSortOrder: String, CaseIterable, Identifiable {
     case name
     case fileSize

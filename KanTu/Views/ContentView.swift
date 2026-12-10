@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @AppStorage(ZoomSettings.pinchAnchorKey) private var pinchAnchor: PinchAnchorMode = ZoomSettings.defaultPinchAnchor
+    @AppStorage(CanvasBackgroundSettings.key) private var canvasBackground: CanvasBackgroundMode = CanvasBackgroundSettings.defaultValue
 
     var body: some View {
         ZStack {
@@ -33,6 +34,19 @@ struct ContentView: View {
                     .padding(.top, 16)
                     .zIndex(20)
                     .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if model.mode == .browse,
+               model.showToolbar,
+               !model.isCropping,
+               !model.showFilmstrip,
+               !model.showInspector,
+               let item = model.currentItem {
+                statusCapsule(item: item)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 28)
+                    .zIndex(23)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
             if model.mode == .browse, model.showFilmstrip, !model.isCropping {
@@ -112,7 +126,7 @@ struct ContentView: View {
                 }
                 .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 104)
+                .padding(.bottom, model.showFilmstrip ? 118 : 28)
                 .zIndex(40)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
@@ -132,7 +146,7 @@ struct ContentView: View {
         .background {
             ZStack {
                 WindowConfigurator(
-                    allowsBackgroundDrag: !model.isCropping,
+                    allowsBackgroundDrag: !model.isCropping && model.compareLayout != .split && !model.isDividerDragging,
                     minimumWidth: max(model.minimumWindowWidth, 760)
                 )
                 // 隐藏一份工具栏用于测量宽度，保证最小窗口 = 工具栏宽度 + 左右各 10pt。
@@ -181,33 +195,69 @@ struct ContentView: View {
     }
 
     private var browseCanvas: some View {
-        ImageCanvasView(
-            image: model.displayImage,
-            imageID: model.currentItem.map { "\($0.id)#\(model.editRevision)" },
-            zoomScale: $model.zoomScale,
-            zoomAnchor: pinchAnchor == .pointer ? .pointer : .center,
-            roiImage: model.roiImage,
-            roiSourceRect: model.roiSourceRect,
-            onViewportChanged: { viewport in
-                self.model.updateViewport(viewport)
-            },
-            onPointerActivity: {
-                self.model.revealToolbar()
-            },
-            onMakeView: { view in
-                self.model.attachAnimationView(view)
-            },
-            onDismantleView: { view in
-                self.model.detachAnimationView(view)
-            }
-        )
+        ZStack {
+            CanvasBackgroundView(mode: canvasBackground)
+                .ignoresSafeArea()
+
+            ImageCanvasView(
+                image: model.displayImage,
+                imageID: model.canvasImageID,
+                zoomScale: $model.zoomScale,
+                resetZoomOnImageChange: false,
+                zoomAnchor: pinchAnchor == .pointer ? .pointer : .center,
+                roiImage: model.roiImage,
+                roiSourceRect: model.roiSourceRect,
+                onViewportChanged: { viewport in
+                    self.model.updateViewport(viewport)
+                },
+                onPointerActivity: {
+                    self.model.revealToolbar()
+                },
+                onDoubleClickZoom: { target in
+                    self.model.setCanvasZoom(target)
+                },
+                onMakeView: { view in
+                    self.model.attachAnimationView(view)
+                },
+                onDismantleView: { view in
+                    self.model.detachAnimationView(view)
+                }
+            )
+        }
         .background(Color.clear)
         .ignoresSafeArea()
         .contextMenu {
             if let item = model.currentItem {
                 ImageContextMenu(model: model, item: item)
             }
+            if model.currentItem != nil {
+                Divider()
+            }
+            CanvasBackgroundMenu(selection: $canvasBackground)
         }
+    }
+
+    private func statusCapsule(item: ImageItem) -> some View {
+        HStack(spacing: 7) {
+            Text(item.name)
+                .lineLimit(1)
+                .frame(maxWidth: 260, alignment: .leading)
+            Text("·")
+                .foregroundStyle(.white.opacity(0.38))
+            Text("\(model.currentIndex + 1)/\(model.images.count)")
+                .monospacedDigit()
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.white.opacity(0.78))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay {
+            Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.28), radius: 12, y: 5)
+        .fixedSize(horizontal: true, vertical: false)
+        .allowsHitTesting(false)
     }
 
     private var emptyState: some View {
@@ -227,5 +277,70 @@ struct ContentView: View {
         }
         .padding(28)
         .floatingGlass(cornerRadius: 20)
+    }
+}
+
+struct CanvasBackgroundView: View {
+    let mode: CanvasBackgroundMode
+
+    var body: some View {
+        Group {
+            switch mode {
+            case .dark:
+                Color(white: 0.06, opacity: 0.94)
+            case .light:
+                Color(white: 0.86)
+            case .checkerboard:
+                CheckerboardBackground()
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct CheckerboardBackground: View {
+    private let tileSize: CGFloat = 12
+
+    var body: some View {
+        Canvas { context, size in
+            let columns = Int(ceil(size.width / tileSize)) + 1
+            let rows = Int(ceil(size.height / tileSize)) + 1
+            for row in 0..<rows {
+                for column in 0..<columns {
+                    if (row + column) % 2 == 0 {
+                        let rect = CGRect(
+                            x: CGFloat(column) * tileSize,
+                            y: CGFloat(row) * tileSize,
+                            width: tileSize,
+                            height: tileSize
+                        )
+                        context.fill(Path(rect), with: .color(.white.opacity(0.88)))
+                    }
+                }
+            }
+        }
+        .background(Color(white: 0.32))
+    }
+}
+
+struct CanvasBackgroundMenu: View {
+    @Binding var selection: CanvasBackgroundMode
+
+    var body: some View {
+        Menu("画布背景：\(selection.title)") {
+            ForEach(CanvasBackgroundMode.allCases) { mode in
+                Button {
+                    selection = mode
+                } label: {
+                    HStack {
+                        Text(mode.title)
+                        Spacer(minLength: 14)
+                        if mode == selection {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        }
     }
 }

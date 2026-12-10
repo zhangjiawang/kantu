@@ -38,10 +38,19 @@ struct InspectorView: View {
 
                 Divider().overlay(Color.white.opacity(0.1))
 
-                infoRow("尺寸", value: metadata.pixelWidth > 0 ? "\(metadata.pixelWidth) × \(metadata.pixelHeight) px" : "读取中")
-                infoRow("格式", value: metadata.format)
-                infoRow("大小", value: item.fileSizeText)
-                infoRow("色彩", value: metadata.colorSpace)
+                let summaryParts = [
+                    metadata.pixelWidth > 0 ? "\(metadata.pixelWidth) × \(metadata.pixelHeight) px" : "",
+                    metadata.format,
+                    item.fileSizeText,
+                    metadata.colorSpace
+                ].filter { !$0.isEmpty && $0 != "—" }
+                Text(summaryParts.joined(separator: "  ·  "))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 infoRow("拍摄时间", value: metadata.creationDate)
                 infoRow("相机", value: metadata.camera)
                 infoRow("镜头", value: metadata.lens)
@@ -103,17 +112,20 @@ struct InspectorView: View {
         }
     }
 
+    @ViewBuilder
     private func infoRow(_ title: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.48))
-            Spacer(minLength: 10)
-            Text(value.isEmpty ? "—" : value)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.86))
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
+        if !value.isEmpty && value != "—" {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.48))
+                Spacer(minLength: 10)
+                Text(value)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+            }
         }
     }
 }
