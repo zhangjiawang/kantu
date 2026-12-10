@@ -36,12 +36,7 @@ struct ContentView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if model.mode == .browse,
-               model.showToolbar,
-               !model.isCropping,
-               !model.showFilmstrip,
-               !model.showInspector,
-               let item = model.currentItem {
+            if showsStatusCapsule, let item = model.currentItem {
                 statusCapsule(item: item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 28)
@@ -65,6 +60,14 @@ struct ContentView: View {
                     .padding(.bottom, 18)
                     .zIndex(22)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
+            }
+
+            if showsUnsavedEditBar, let item = model.currentItem {
+                unsavedEditBar(item: item)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, bottomBaseInset)
+                    .zIndex(24)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
             if model.mode == .browse, (model.isLoading || model.isScanning), !model.isCropping {
@@ -126,7 +129,7 @@ struct ContentView: View {
                 }
                 .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, model.showFilmstrip ? 118 : 28)
+                .padding(.bottom, toastBottomInset)
                 .zIndex(40)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
@@ -192,6 +195,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.18), value: model.showInspector)
         .animation(.easeInOut(duration: 0.2), value: model.toast?.id)
         .animation(.easeInOut(duration: 0.2), value: model.isCropping)
+        .animation(.easeInOut(duration: 0.2), value: showsUnsavedEditBar)
     }
 
     private var browseCanvas: some View {
@@ -221,6 +225,12 @@ struct ContentView: View {
                 },
                 onDismantleView: { view in
                     self.model.detachAnimationView(view)
+                },
+                onMagnifyBegan: {
+                    self.model.beginCanvasMagnify()
+                },
+                onMagnifyEnded: { zoom in
+                    self.model.endCanvasMagnify(at: zoom)
                 }
             )
         }
@@ -235,6 +245,91 @@ struct ContentView: View {
             }
             CanvasBackgroundMenu(selection: $canvasBackground)
         }
+    }
+
+    private var showsStatusCapsule: Bool {
+        model.mode == .browse
+            && model.showToolbar
+            && !model.isCropping
+            && !model.showFilmstrip
+            && !model.showInspector
+            && !showsUnsavedEditBar
+            && model.currentItem != nil
+    }
+
+    private var showsUnsavedEditBar: Bool {
+        model.mode == .browse
+            && !model.isCropping
+            && model.hasEdits
+            && model.hasUnsavedWork
+    }
+
+    private var bottomBaseInset: CGFloat {
+        if model.showFilmstrip { return 118 }
+        if showsStatusCapsule { return 64 }
+        return 28
+    }
+
+    private var toastBottomInset: CGFloat {
+        bottomBaseInset + (showsUnsavedEditBar ? 58 : 0)
+    }
+
+    private func unsavedEditBar(item: ImageItem) -> some View {
+        HStack(spacing: 8) {
+            Text(item.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 180, alignment: .leading)
+
+            Text("·")
+                .foregroundStyle(.white.opacity(0.38))
+
+            Text("\(model.currentIndex + 1)/\(model.images.count)")
+                .monospacedDigit()
+
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 1, height: 14)
+                .padding(.horizontal, 2)
+
+            Text("编辑尚未保存")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.82))
+
+            Button("还原") {
+                model.resetEdits()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.74))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Color.white.opacity(0.08), in: Capsule())
+            .contentShape(Capsule())
+            .help("放弃当前编辑，恢复原图")
+
+            Button("保存") {
+                model.saveEditedUsingOriginalFormat()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.black.opacity(0.82))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.88), in: Capsule())
+            .contentShape(Capsule())
+            .help("按原图格式保存编辑后的图片")
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.white.opacity(0.72))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay {
+            Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func statusCapsule(item: ImageItem) -> some View {

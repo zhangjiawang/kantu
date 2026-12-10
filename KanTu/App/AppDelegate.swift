@@ -137,14 +137,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.messageText = "当前裁剪尚未应用"
             alert.informativeText = "退出看图会丢失当前裁剪。"
         } else {
-            alert.messageText = "当前图片有未导出的编辑"
+            alert.messageText = "当前图片有未保存的编辑"
             alert.informativeText = "退出看图会丢失旋转、翻转或裁剪的修改。"
         }
         alert.alertStyle = .warning
+        alert.addButton(withTitle: "放弃修改并退出")
         alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "放弃编辑并退出")
+        alert.buttons[0].hasDestructiveAction = true
+        alert.buttons[1].keyEquivalent = "\u{1b}"
         AppModel.shared.isPresentingConfirmation = true
         defer { AppModel.shared.isPresentingConfirmation = false }
-        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 }

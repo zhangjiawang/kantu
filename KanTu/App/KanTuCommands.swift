@@ -71,7 +71,7 @@ struct KanTuCommands: Commands {
                 .disabled(model.mode != .browse || model.currentItem == nil)
             Button("重置编辑") { model.resetEdits() }
                 .disabled(model.mode != .browse || !model.hasEdits)
-            Menu("导出") {
+            Menu("保存") {
                 Button("PNG…") { model.saveEdited(as: .png) }
                 Button("JPEG…") { model.saveEdited(as: .jpeg) }
                 Button("HEIC…") { model.saveEdited(as: .heic) }

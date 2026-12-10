@@ -268,9 +268,9 @@ struct FloatingToolbar: View {
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .foregroundStyle(.white.opacity(0.84))
-        .help("编辑与导出")
-        .accessibilityLabel("编辑与导出")
-        .accessibilityHint("打开裁剪、重置与导出菜单")
+        .help("编辑与保存")
+        .accessibilityLabel("编辑与保存")
+        .accessibilityHint("打开裁剪、重置与保存菜单")
         .toolbarHoverShine(cornerRadius: 9)
     }
 
@@ -292,7 +292,7 @@ struct FloatingToolbar: View {
     private func showEditorMenu() {
         let box = editorMenuActions
         box.removeAll()
-        let menu = NSMenu(title: "编辑与导出")
+        let menu = NSMenu(title: "编辑与保存")
         menu.autoenablesItems = false
 
         menu.addItem(makeMenuItem("撤销", box: box, enabled: model.canUndoEdits) { model.undoEdit() })
@@ -302,13 +302,13 @@ struct FloatingToolbar: View {
         menu.addItem(makeMenuItem("重置编辑", box: box, enabled: model.hasEdits) { model.resetEdits() })
         menu.addItem(.separator())
 
-        let exportMenu = NSMenu(title: "导出")
+        let exportMenu = NSMenu(title: "保存")
         exportMenu.autoenablesItems = false
         exportMenu.addItem(makeMenuItem("PNG…", box: box) { model.saveEdited(as: .png) })
         exportMenu.addItem(makeMenuItem("JPEG…", box: box) { model.saveEdited(as: .jpeg) })
         exportMenu.addItem(makeMenuItem("HEIC…", box: box) { model.saveEdited(as: .heic) })
         exportMenu.addItem(makeMenuItem("TIFF…", box: box) { model.saveEdited(as: .tiff) })
-        let exportItem = NSMenuItem(title: "导出", action: nil, keyEquivalent: "")
+        let exportItem = NSMenuItem(title: "保存", action: nil, keyEquivalent: "")
         exportItem.submenu = exportMenu
         menu.addItem(exportItem)
 

@@ -158,7 +158,7 @@ enum ImageEditor {
             1,
             nil
         ) else {
-            throw exportError("无法创建导出文件，可能是格式不受支持。")
+            throw exportError("无法创建保存文件，可能是格式不受支持。")
         }
 
         var properties = exportProperties(from: sourceURL)

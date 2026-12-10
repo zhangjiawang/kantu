@@ -21,10 +21,18 @@ struct FolderAccessRequest: Identifiable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
+    /// 预览图与大图切换的滞回阈值：放大到 1.10 才用大图，缩回 1.03 以下再用预览图。
+    private static let previewToFullZoom: CGFloat = 1.10
+    private static let fullToPreviewZoom: CGFloat = 1.03
+
     @Published private(set) var images: [ImageItem] = []
     @Published var currentIndex: Int = 0
     @Published var mode: ViewerMode = .browse
     @Published var currentImage: CGImage?
+    /// 低倍率保留的预览位图；高倍率显示 currentImage（原图或降采样大图）。
+    @Published private(set) var previewImageForCurrentItem: CGImage?
+    @Published private(set) var previewImageItemID: String?
+    @Published private(set) var usesPreviewImage = true
     /// 与“当前实际显示的位图”同步的画布标识，切图时不会在加载完成前提前变化。
     @Published private(set) var canvasImageID: String?
     private var canvasImageItemID: String?
@@ -32,9 +40,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var editState = ImageEditState()
     /// 已应用裁剪/变换后的编辑基图；后续旋转、翻转基于它继续处理。
     private var editBaseImage: CGImage?
-    /// 已烘焙的编辑阶段；导出时在原始全分辨率图上按顺序重放。
+    /// 已烘焙的编辑阶段；保存时在原始全分辨率图上按顺序重放。
     private var editSegments: [ImageEditState] = []
-    /// 当前编辑结果是否已经成功导出；导出后不再重复提示未保存。
+    /// 当前编辑结果是否已经成功保存；保存后不再重复提示未保存。
     private var editWasExported = false
     @Published private(set) var editRevision = 0
     /// 编辑撤销/重做栈。仅在浏览模式、同一张图内有效，切图时清空。
@@ -64,7 +72,9 @@ final class AppModel: ObservableObject {
                 animationPlayer?.setZoomPaused(zoomScale > 1.5)
                 return
             }
-            guard zoomScale > 1.05 else { return }
+            updatePreviewImagePreference()
+            guard !isCanvasMagnifying else { return }
+            guard zoomScale > Self.previewToFullZoom else { return }
             loadFullResolutionIfNeeded()
         }
     }
@@ -105,6 +115,7 @@ final class AppModel: ObservableObject {
     private var fullResolutionTask: Task<Void, Never>?
     private var preloadTasks: [Task<Void, Never>] = []
     private var fullResolutionTarget: String?
+    @Published private(set) var isCanvasMagnifying = false
     private var fullResolutionLoadedFor: String?
     private var lastFullResolutionURL: URL?
     private var downsampledNoticeItemID: String?
@@ -185,8 +196,34 @@ final class AppModel: ObservableObject {
     }
 
     /// 画布显示的图片；有未保存编辑时使用渲染后的版本。
+    /// 低倍率优先用预览图，避免大图重采样拖慢捏合；高倍率切回大图。
     var displayImage: CGImage? {
-        hasEdits ? (editedImage ?? editBaseImage ?? currentImage) : currentImage
+        if hasEdits { return editedImage ?? editBaseImage ?? currentImage }
+        // 捏合全程用预览图：即使大图已缓存，也不要在刚过阈值时画近整张 120MP 位图。
+        if (isCanvasMagnifying || usesPreviewImage),
+           let itemID = currentItem?.id,
+           previewImageItemID == itemID,
+           let previewImageForCurrentItem {
+            return previewImageForCurrentItem
+        }
+        return currentImage
+    }
+
+    private func clearPreviewImage() {
+        previewImageForCurrentItem = nil
+        previewImageItemID = nil
+    }
+
+    /// 用滞回阈值切换预览图/大图，避免临界倍率附近来回抖动。
+    private func updatePreviewImagePreference() {
+        guard animationInfo == nil else { return }
+        if usesPreviewImage {
+            if zoomScale > Self.previewToFullZoom {
+                usesPreviewImage = false
+            }
+        } else if zoomScale < Self.fullToPreviewZoom {
+            usesPreviewImage = true
+        }
     }
 
     /// 当前操作目标：浏览/网格用选中图片，比较模式用 A/B 中当前选中的一侧。
@@ -276,6 +313,8 @@ final class AppModel: ObservableObject {
         currentLoadToken = UUID()
         let token = currentLoadToken
         currentImage = nil
+        clearPreviewImage()
+        usesPreviewImage = true
         canvasImageID = nil
         canvasImageItemID = nil
         isLoading = false
@@ -334,6 +373,7 @@ final class AppModel: ObservableObject {
                 guard !found.isEmpty else {
                     self.currentIndex = 0
                     self.currentImage = nil
+                    self.clearPreviewImage()
                     self.canvasImageID = nil
                     self.canvasImageItemID = nil
                     self.loadError = "这个文件夹中没有找到支持的图片。"
@@ -612,6 +652,7 @@ final class AppModel: ObservableObject {
         animationInfo = nil
         isAnimationPlaying = false
         frozeAnimationForEditing = false
+        updatePreviewImagePreference()
 
         if restoreStatic, let view = animationView {
             view.setImage(displayImage, identifier: currentCanvasIdentifier, pixelSize: nil)
@@ -936,6 +977,7 @@ final class AppModel: ObservableObject {
             resetEditStateForNewImage()
             currentIndex = 0
             currentImage = nil
+            clearPreviewImage()
             canvasImageID = nil
             canvasImageItemID = nil
             isLoading = false
@@ -971,6 +1013,7 @@ final class AppModel: ObservableObject {
             compareLeftIndex = 0
             compareRightIndex = 0
             currentImage = nil
+            clearPreviewImage()
             canvasImageID = nil
             canvasImageItemID = nil
             isLoading = false
@@ -1264,7 +1307,7 @@ final class AppModel: ObservableObject {
         compareRightPanOffset = .zero
     }
 
-    // MARK: - 编辑与导出
+    // MARK: - 编辑与保存
 
     var hasEdits: Bool { editBaseImage != nil || !editSegments.isEmpty || !editState.isIdentity }
 
@@ -1293,7 +1336,7 @@ final class AppModel: ObservableObject {
 
         guard self.mode == .browse else { return }
         if mode == .fullImage {
-            if zoomScale > 1.05 {
+            if zoomScale > Self.previewToFullZoom {
                 loadFullResolutionIfNeeded()
             }
         } else if currentImageNeedsROI {
@@ -1469,7 +1512,6 @@ final class AppModel: ObservableObject {
             EditSnapshot(state: editState, baseImage: editBaseImage, segments: editSegments)
         )
         restoreEditSnapshot(snapshot)
-        showToast("已撤销")
     }
 
     func redoEdit() {
@@ -1510,8 +1552,6 @@ final class AppModel: ObservableObject {
         if let itemID = canvasImageItemID ?? currentItem?.id {
             canvasImageID = canvasImageID(for: itemID, revision: editRevision)
         }
-        showToast("已重置编辑")
-
         // 编辑时冻结了动图；重置后重新识别，让画面恢复播放。
         if frozeAnimationForEditing {
             frozeAnimationForEditing = false
@@ -1635,12 +1675,29 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 未保存操作条的快捷保存：沿用原图格式。
+    func saveEditedUsingOriginalFormat() {
+        guard let item = currentItem else { return }
+        let type: UTType
+        switch item.url.pathExtension.lowercased() {
+        case "jpg", "jpeg":
+            type = .jpeg
+        case "heic", "heif":
+            type = .heic
+        case "tif", "tiff":
+            type = .tiff
+        default:
+            type = .png
+        }
+        saveEdited(as: type)
+    }
+
     func saveEdited(as type: UTType) {
         guard mode == .browse, let item = currentItem else { return }
 
         let supported = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
         guard supported.contains(type.identifier) else {
-            showToast("当前系统不支持导出这种格式")
+            showToast("当前系统不支持保存这种格式")
             return
         }
 
@@ -1650,7 +1707,7 @@ final class AppModel: ObservableObject {
         panel.directoryURL = item.url.deletingLastPathComponent()
         let ext = preferredExtension(for: type)
         let stem = item.url.deletingPathExtension().lastPathComponent
-        panel.nameFieldStringValue = "\(stem).\(ext)"
+        panel.nameFieldStringValue = "\(stem)-编辑.\(ext)"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard url.standardizedFileURL != item.url.standardizedFileURL else {
@@ -1660,22 +1717,22 @@ final class AppModel: ObservableObject {
 
         let state = editState
         let segments = editSegments
-        showToast("正在导出…")
+        showToast("正在保存…")
         Task { [weak self] in
             guard let base = await ImageDecoder.fullImageAsync(at: item.url) else {
-                self?.showToast("导出失败：无法读取原图")
+                self?.showToast("保存失败：无法读取原图")
                 return
             }
             var rendered = base
             for segment in segments {
                 guard let next = ImageEditor.render(rendered, state: segment) else {
-                    self?.showToast("导出失败：无法应用编辑")
+                    self?.showToast("保存失败：无法应用编辑")
                     return
                 }
                 rendered = next
             }
             guard let final = ImageEditor.render(rendered, state: state) else {
-                self?.showToast("导出失败：无法应用编辑")
+                self?.showToast("保存失败：无法应用编辑")
                 return
             }
             rendered = final
@@ -1685,15 +1742,15 @@ final class AppModel: ObservableObject {
                 self?.editWasExported = true
                 let metadata = ImageDecoder.metadata(at: item.url)
                 let downsampled = max(metadata.pixelWidth, metadata.pixelHeight) > max(rendered.width, rendered.height)
-                self?.showToast("已导出：\(url.lastPathComponent)\(downsampled ? "（超大图已降采样）" : "")")
+                self?.showToast("已保存：\(url.lastPathComponent)\(downsampled ? "（超大图已降采样）" : "")")
             } catch {
                 try? FileManager.default.removeItem(at: url)
-                self?.showToast("导出失败：\(error.localizedDescription)")
+                self?.showToast("保存失败：\(error.localizedDescription)")
             }
         }
     }
 
-    /// 有未导出的编辑时，询问用户是否放弃。
+    /// 有未保存的编辑时，询问用户是否放弃。
     private func confirmDiscardEdits(action: String) -> Bool {
         guard hasUnsavedWork else { return true }
         let alert = NSAlert()
@@ -1701,15 +1758,18 @@ final class AppModel: ObservableObject {
             alert.messageText = "当前裁剪尚未应用"
             alert.informativeText = "\(action)会丢失当前裁剪。"
         } else {
-            alert.messageText = "当前图片有未导出的编辑"
-            alert.informativeText = "旋转、翻转或裁剪的修改尚未导出，\(action)会丢失这些修改。"
+            alert.messageText = "当前图片有未保存的编辑"
+            alert.informativeText = "旋转、翻转或裁剪的修改尚未保存，\(action)会丢失这些修改。"
         }
         alert.alertStyle = .warning
+        // NSAlert 第一个按钮在最右侧；放弃按钮放右边并标红，取消放左边。
+        alert.addButton(withTitle: "放弃修改")
         alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "放弃编辑并继续")
+        alert.buttons[0].hasDestructiveAction = true
+        alert.buttons[1].keyEquivalent = "\u{1b}"
         isPresentingConfirmation = true
         defer { isPresentingConfirmation = false }
-        return alert.runModal() == .alertSecondButtonReturn
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func preferredExtension(for type: UTType) -> String {
@@ -1740,6 +1800,8 @@ final class AppModel: ObservableObject {
         clearROI()
         roiCache.removeAll()
         orientedSizeCache = nil
+        clearPreviewImage()
+        if resetZoom { usesPreviewImage = true }
         guard let item = currentItem else {
             currentImage = nil
             canvasImageID = nil
@@ -1781,12 +1843,17 @@ final class AppModel: ObservableObject {
             guard let preview else {
                 if self.fullResolutionLoadedFor != itemID {
                     self.currentImage = nil
+                    self.clearPreviewImage()
                     self.canvasImageID = nil
                     self.canvasImageItemID = nil
                     self.loadError = "无法解码这张图片，可能是格式暂不支持或文件已损坏。"
                 }
                 return
             }
+
+            // 即使大图先解码完成，也保留预览图供缩回低倍率时使用。
+            self.previewImageForCurrentItem = preview
+            self.previewImageItemID = itemID
 
             // 如果用户已经放大并先拿到了原图，不要用预览覆盖它。
             if self.fullResolutionLoadedFor != itemID {
@@ -1799,7 +1866,7 @@ final class AppModel: ObservableObject {
             }
             self.loadError = nil
             self.preloadNeighbors(around: itemID, previewSize: previewSize)
-            if self.zoomScale > 1.05 {
+            if self.zoomScale > Self.previewToFullZoom {
                 self.loadFullResolutionIfNeeded()
             }
         }
@@ -1829,10 +1896,29 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 放大到 100% 以上时，在后台解码原图并替换画布内容。
+    /// 捏合期间不启动大图解码，避免和手势争抢 CPU/内存。
+    func beginCanvasMagnify() {
+        isCanvasMagnifying = true
+    }
+
+    /// 手势结束后用画布内部最终倍率决定是否启动大图解码。
+    func endCanvasMagnify(at zoom: CGFloat) {
+        guard isCanvasMagnifying else { return }
+        isCanvasMagnifying = false
+        // 绑定的写回是异步的，先同步到最终倍率，避免用旧值误判。
+        if abs(zoomScale - zoom) > 0.0005 {
+            zoomScale = zoom
+        }
+        if zoom > Self.previewToFullZoom {
+            loadFullResolutionIfNeeded()
+        }
+    }
+
+    /// 放大到切大图阈值时，在后台解码原图并替换画布内容。
     private func loadFullResolutionIfNeeded() {
         guard animationInfo == nil else { return }
-        guard let item = currentItem, zoomScale > 1.05 else { return }
+        guard !isCanvasMagnifying else { return }
+        guard let item = currentItem, zoomScale > Self.previewToFullZoom else { return }
         // 超大图走预览 + ROI，不再整图解码。
         guard !currentImageNeedsROI else { return }
         guard fullResolutionTarget != item.id else { return }

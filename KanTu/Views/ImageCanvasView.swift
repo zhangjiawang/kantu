@@ -47,6 +47,9 @@ struct ImageCanvasView: NSViewRepresentable {
     var onMakeView: ((InteractiveImageNSView) -> Void)?
     /// 画布被 SwiftUI 拆除时回传，用于停止动图播放器。
     var onDismantleView: ((InteractiveImageNSView) -> Void)?
+    /// 捏合开始/结束回调；用于把大图解码推迟到手势结束后。
+    var onMagnifyBegan: (() -> Void)?
+    var onMagnifyEnded: ((CGFloat) -> Void)?
 
     init(
         image: CGImage?,
@@ -66,7 +69,9 @@ struct ImageCanvasView: NSViewRepresentable {
         onPointerActivity: (() -> Void)? = nil,
         onDoubleClickZoom: ((CGFloat) -> Void)? = nil,
         onMakeView: ((InteractiveImageNSView) -> Void)? = nil,
-        onDismantleView: ((InteractiveImageNSView) -> Void)? = nil
+        onDismantleView: ((InteractiveImageNSView) -> Void)? = nil,
+        onMagnifyBegan: (() -> Void)? = nil,
+        onMagnifyEnded: ((CGFloat) -> Void)? = nil
     ) {
         self.image = image
         self.imageID = imageID
@@ -86,6 +91,8 @@ struct ImageCanvasView: NSViewRepresentable {
         self.onDoubleClickZoom = onDoubleClickZoom
         self.onMakeView = onMakeView
         self.onDismantleView = onDismantleView
+        self.onMagnifyBegan = onMagnifyBegan
+        self.onMagnifyEnded = onMagnifyEnded
     }
 
     func makeNSView(context: Context) -> InteractiveImageNSView {
@@ -151,6 +158,8 @@ struct ImageCanvasView: NSViewRepresentable {
         nsView.roiSourceRect = roiSourceRect
         nsView.onViewportChanged = onViewportChanged
         nsView.onDoubleClickZoom = onDoubleClickZoom
+        nsView.onMagnifyBegan = onMagnifyBegan
+        nsView.onMagnifyEnded = onMagnifyEnded
     }
 }
 
@@ -195,6 +204,8 @@ final class InteractiveImageNSView: NSView {
     var onPointerActivity: (() -> Void)?
     var onDoubleClickZoom: ((CGFloat) -> Void)?
     var onDismantle: (() -> Void)?
+    var onMagnifyBegan: (() -> Void)?
+    var onMagnifyEnded: ((CGFloat) -> Void)?
 
     private var pointerTrackingArea: NSTrackingArea?
     private var topHoverTrackingArea: NSTrackingArea?
@@ -374,12 +385,21 @@ final class InteractiveImageNSView: NSView {
         )
 
         context.saveGState()
-        context.interpolationQuality = .high
+        // 捏合过程中降低插值成本，手势结束后再恢复高清重绘。
+        let interpolation: CGInterpolationQuality = isMagnifying ? .low : .high
+        context.interpolationQuality = interpolation
 
-        // 超大整图直接 draw 整张会触发 CoreGraphics 的降采样路径；
-        // 只裁出可见源区域再绘制，保持像素级清晰且不重新解码。
         let visible = rect.intersection(bounds)
-        if !visible.isEmpty {
+        let visibleAreaRatio = visible.isEmpty
+            ? 0
+            : (visible.width / rect.width) * (visible.height / rect.height)
+        if isMagnifying, visibleAreaRatio > 0.6 {
+            // 低倍率捏合时可见区域接近整张图，cropping 几乎没有收益；
+            // 直接缩放预览图，避免每个事件都创建一次大子图。
+            context.draw(image, in: rect)
+        } else if !visible.isEmpty {
+            // 超大整图直接 draw 整张会触发 CoreGraphics 的降采样路径；
+            // 只裁出可见源区域再绘制，保持像素级清晰且不重新解码。
             let bitmapSize = CGSize(width: image.width, height: image.height)
             let sourceRect = CGRect(
                 x: (visible.minX - rect.minX) / rect.width * bitmapSize.width,
@@ -396,7 +416,8 @@ final class InteractiveImageNSView: NSView {
             }
         }
 
-        if let roiImage,
+        if !isMagnifying,
+           let roiImage,
            roiSourceRect.width > 0,
            roiSourceRect.height > 0 {
             let roiViewRect = CGRect(
@@ -406,7 +427,7 @@ final class InteractiveImageNSView: NSView {
                 height: roiSourceRect.height * rect.height
             )
             context.clip(to: rect)
-            context.interpolationQuality = .high
+            context.interpolationQuality = interpolation
             context.draw(roiImage, in: roiViewRect)
         }
         context.restoreGState()
@@ -425,6 +446,7 @@ final class InteractiveImageNSView: NSView {
             case .pointer:
                 gestureAnchor = convert(event.locationInWindow, from: nil)
             }
+            if !isMagnifying { onMagnifyBegan?() }
             isMagnifying = true
         }
         lastMagnifyTime = now
@@ -440,7 +462,13 @@ final class InteractiveImageNSView: NSView {
 
     private func endMagnifyGesture() {
         gestureAnchor = nil
+        let wasMagnifying = isMagnifying
         isMagnifying = false
+        if wasMagnifying {
+            needsDisplay = true
+            // 用画布内部最终倍率通知，避免绑定异步回写导致结束倍率判断滞后。
+            onMagnifyEnded?(zoomScale)
+        }
     }
 
     /// 某些设备不发送 `.ended`，超过 0.3 秒没有 magnify 事件就视为手势结束。
